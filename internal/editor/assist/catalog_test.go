@@ -51,7 +51,7 @@ func TestCatalogEntriesAreWellFormed(t *testing.T) {
 // that updates this expectation too.
 func TestCatalogOffersTheCurrentModels(t *testing.T) {
 	want := map[string][]Model{
-		"claude": { // Fable 5.1 left out: see TestCatalogLeavesOutFable
+		"claude": { // Fable left out: see TestCatalogLeavesOutFable
 			{ID: "claude-opus-5-5", Label: "Opus 5.5", Efforts: []string{"low", "medium", "high", "xhigh", "max"}},
 			{ID: "claude-sonnet-5-5", Label: "Sonnet 5.5", Efforts: []string{"low", "medium", "high", "xhigh", "max"}},
 			{ID: "claude-haiku-5-5", Label: "Haiku 5.5", Efforts: []string{"low", "medium", "high", "xhigh", "max"}},
@@ -82,7 +82,8 @@ func TestCatalogOffersTheCurrentModels(t *testing.T) {
 // included limits, and a -p run bills them without the consent prompt an
 // interactive session shows. The pin above changes with every CLI refresh;
 // this keeps a refresh from quietly bringing Fable back, under its id or
-// under "best", the alias that picks Fable wherever it is available.
+// under "best", which picks Fable wherever it is available on Claude Code
+// before 2.1.321 — the installed CLI can be that old.
 func TestCatalogLeavesOutFable(t *testing.T) {
 	for _, p := range Providers() {
 		for _, m := range p.Models() {
@@ -125,8 +126,9 @@ func TestValidateOptions(t *testing.T) {
 		{"smallest claude model at its top level", "claude", Options{Model: "claude-haiku-5-5", Effort: "max"}, ""},
 		{"superseded claude haiku", "claude", Options{Model: "claude-haiku-4-5-20251001"}, "unknown model"},
 		{"fable, which can bill usage credits unasked", "claude", Options{Model: "claude-fable-5-1", Effort: "high"}, "unknown model"},
+		{"fable 5.2, the fable alias's model since 2.1.321", "claude", Options{Model: "claude-fable-5-2", Effort: "high"}, "unknown model"},
 		{"fable alias", "claude", Options{Model: "fable"}, "unknown model"},
-		{"best alias, which picks fable where available", "claude", Options{Model: "best"}, "unknown model"},
+		{"best alias, which picks fable where available on older CLIs", "claude", Options{Model: "best"}, "unknown model"},
 		{"retired claude alias", "claude", Options{Model: "opus"}, "unknown model"},
 		{"superseded claude model", "claude", Options{Model: "claude-opus-5"}, "unknown model"},
 
@@ -197,6 +199,7 @@ func TestRunRejectsUncatalogedOptionsWithoutRunningTheCLI(t *testing.T) {
 	}{
 		{"retired claude alias", "claude", Options{Model: "opus", Effort: "high"}},
 		{"fable, which can bill usage credits unasked", "claude", Options{Model: "claude-fable-5-1", Effort: "high"}},
+		{"fable 5.2, which can bill usage credits unasked", "claude", Options{Model: "claude-fable-5-2", Effort: "high"}},
 		{"claude on the cli default model, which could be fable", "claude", Options{}},
 		{"claude at codex's top level", "claude", Options{Model: "claude-opus-5-5", Effort: "ultra"}},
 		{"superseded claude haiku", "claude", Options{Model: "claude-haiku-4-5-20251001", Effort: "high"}},

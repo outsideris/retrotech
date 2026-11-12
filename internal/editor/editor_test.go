@@ -549,6 +549,7 @@ func TestAssistRunValidation(t *testing.T) {
 	for _, body := range []map[string]string{
 		{"provider": "claude", "prompt": "hi"}, // the CLI's own model could be Fable
 		{"provider": "claude", "prompt": "hi", "model": "claude-fable-5-1"},
+		{"provider": "claude", "prompt": "hi", "model": "claude-fable-5-2"},
 		{"provider": "claude", "prompt": "hi", "model": "opus"},
 		{"provider": "claude", "prompt": "hi", "model": "claude-opus-5-5", "effort": "ultra"},
 		{"provider": "codex", "prompt": "hi", "model": "gpt-5-codex"},
@@ -574,6 +575,7 @@ func TestAssistAnalyzeValidation(t *testing.T) {
 		{"provider": "codex", "script": "# Title", "model": "gpt-5-codex"},
 		{"provider": "claude", "script": "# Title"},
 		{"provider": "claude", "script": "# Title", "model": "claude-fable-5-1"},
+		{"provider": "claude", "script": "# Title", "model": "claude-fable-5-2"},
 	} {
 		resp, _ := do(t, srv, "POST", "/_write/api/assist/analyze", body)
 		mustStatus(t, resp, http.StatusBadRequest)

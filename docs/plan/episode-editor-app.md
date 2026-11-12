@@ -172,8 +172,9 @@ struct 순서로 이동). 측정: 23편 재출력 시 총 65줄 변경, **전부
 - **사용 크레딧 가드(2026-09-30):** Fable 은 요금제·좌석 등급에 따라 플랜 한도 대신 **사용 크레딧**으로
   청구되고, `-p` 비대화 실행은 대화형 세션의 동의 창 없이 그대로 청구한다. 이를 끄는 플래그·설정은 없다
   ([model-config](https://code.claude.com/docs/en/model-config)). 정액 구독 안에서만 쓰도록 두 경로를 막는다.
-  ① **카탈로그에서 제외** — Fable 5.1 이 목록에 없어 `claude-fable-5-1`(과 별칭 `fable`·`best`)은 CLI 가
-  돌기 전에 400 이다. 갱신 때도 CLI `/model` 피커가 "Requires usage credits" 로 표시하는 모델은 넣지 않는다.
+  ① **카탈로그에서 제외** — Fable(5.2·5.1)이 목록에 없어 `claude-fable-5-2`·`claude-fable-5-1`(과 별칭
+  `fable`·`best`)은 CLI 가 돌기 전에 400 이다. `best` 는 Claude Code 2.1.321 부터 `opus` 와 같은 모델이지만
+  그보다 오래된 CLI 에서는 Fable 을 고른다. 갱신 때도 CLI `/model` 피커가 "Requires usage credits" 로 표시하는 모델은 넣지 않는다.
   ② **claude 는 모델 명시 필수**(`catalog.go` 의 `modelRequired`, `assist.RequiresModel`) — 빈 모델은 CLI
   설정의 모델을 따르는데 대화형 `/model` 선택이 사용자 설정에 저장되므로 Fable 이 될 수 있다. `--model` 은
   설정·`ANTHROPIC_MODEL` 보다 우선하므로 카탈로그 모델을 넘기면 CLI 설정과 무관하게 목록 안에서만 돈다.

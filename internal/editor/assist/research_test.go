@@ -80,6 +80,7 @@ func TestResearchRejectsWhatTheReaderDoesNotOffer(t *testing.T) {
 		{"older codex default", "codex", "gpt-5.6-sol", "high", ErrResearchModel},
 		{"older codex quick check", "codex", "gpt-5.6-terra", "medium", ErrResearchModel},
 		{"Fable may bill credits unasked", "claude", "claude-fable-5-1", "high", ErrResearchModel},
+		{"newest Fable may bill credits unasked", "claude", "claude-fable-5-2", "high", ErrResearchModel},
 		{"fastest Claude tier", "claude", "claude-haiku-5-5", "high", ErrResearchModel},
 		{"previous Claude alternative", "claude", "claude-sonnet-5", "high", ErrResearchModel},
 		{"previous Claude harder pick", "claude", "claude-opus-5", "xhigh", ErrResearchModel},
@@ -108,6 +109,7 @@ func TestResearchRejectsWhatTheReaderDoesNotOffer(t *testing.T) {
 func TestResearchRejectsWithoutRunningTheCLI(t *testing.T) {
 	for _, o := range []ResearchOptions{
 		{Provider: "claude", Model: "claude-fable-5-1", Effort: "high"},
+		{Provider: "claude", Model: "claude-fable-5-2", Effort: "high"},
 		{Provider: "codex", Model: "gpt-6-luna", Effort: "high"},
 		{Provider: "codex", Model: "gpt-6-astra", Effort: "ultra"},
 	} {

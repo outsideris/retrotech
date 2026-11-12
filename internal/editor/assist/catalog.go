@@ -26,7 +26,7 @@ var (
 // modelRequired) and validateOptions accepts it against the provider's union
 // of levels.
 //
-// Kept by hand and checked against the installed CLIs on 2026-10-29 —
+// Kept by hand and checked against the installed CLIs on 2026-11-12 —
 // claude 2.1.296 and codex 0.160.0. Refresh it after a CLI upgrade; the CLIs
 // do not report a machine-readable list this code could read instead. A new
 // model can outrun the installed CLI: codex 0.146.0 refused the GPT-6 models
@@ -40,12 +40,13 @@ var (
 //     The CLI does not hold a model to its levels — it accepted --effort for
 //     Haiku 4.5, which takes none, and silently dropped it — so a model the
 //     registry gives no effort capability must be listed with nil Efforts,
-//     or the knob would promise thinking that never happens. Fable 5.1 is
-//     left out although the CLI runs it: depending on the plan and seat
-//     tier, Fable bills usage credits instead of the plan's included limits,
-//     and a -p run bills them without the consent prompt an interactive
-//     session shows. No flag or setting turns that off
-//     (code.claude.com/docs/en/model-config, checked 2026-10-13), so leave
+//     or the knob would promise thinking that never happens. Fable is left
+//     out although the CLI runs it — Fable 5.2, the fable alias since
+//     Claude Code 2.1.321, and Fable 5.1 alike: depending on the plan and
+//     seat tier, Fable bills usage credits instead of the plan's included
+//     limits, and a -p run bills them without the consent prompt an
+//     interactive session shows. No flag or setting turns that off
+//     (code.claude.com/docs/en/model-config, checked 2026-11-12), so leave
 //     out any model the CLI's /model picker marks "Requires usage credits".
 //   - codex: the account's catalog (~/.codex/models_cache.json) lists the
 //     models and the levels each accepts; hidden entries (gpt-reserve,
