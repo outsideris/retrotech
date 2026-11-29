@@ -795,6 +795,17 @@ const DIRECT = "direct";
 // names a model or an effort level.
 let assistCatalog = null;
 
+// The list is fetched again when the window comes back into view (focus or
+// visibility), so a model the gateway learned about while the editor stayed
+// open — a CLI update, a new version — shows up without a reload. At most once
+// per ASSIST_REFRESH_MS; an unchanged list is not redrawn, so the pickers do
+// not flicker. Runs by tier or family already follow new versions on their
+// own: the gateway resolves them per request.
+const ASSIST_REFRESH_MS = 30_000;
+let assistCatalogJSON = "";
+let assistLoadedAt = 0;
+let assistLoading = null;
+
 const ASSIST_TRACE_KEY = "editor:assist-traces";
 
 function lsGet(key) {
@@ -812,17 +823,33 @@ function lsSet(key, value) {
 
 const modelKey = (m) => `${m.provider}:${m.model}`;
 
-async function loadAssistModels() {
-  renderTraces();
+// loadAssistModels fetches the list (one request at a time) and redraws the
+// pickers when it changed. Choices are restored from localStorage, where every
+// change is saved, so a redraw keeps the current pick when it is still offered.
+function loadAssistModels() {
+  assistLoading ??= fetchAssistModels().finally(() => (assistLoading = null));
+  return assistLoading;
+}
+
+async function fetchAssistModels() {
+  let catalog;
   try {
-    assistCatalog = await apiJSON("GET", "/assist/models");
+    catalog = await apiJSON("GET", "/assist/models");
   } catch (err) {
     assistCatalog = null;
+    assistCatalogJSON = "";
+    assistLoadedAt = Date.now();
     fillSelect(els.assistTier, [{ value: "", label: "llm-gateway에 연결하지 못했습니다" }], "");
     els.assistTuning.hidden = true;
     setAssistHint(err.message, "err");
     return false;
   }
+  assistLoadedAt = Date.now();
+  const json = JSON.stringify(catalog);
+  if (json === assistCatalogJSON) return true;
+  assistCatalog = catalog;
+  assistCatalogJSON = json;
+  renderTraces();
   const { tiers, models, defaultTier } = assistCatalog;
   const tierOptions = tiers.map((t) => ({ value: t.id, label: `${t.label} · ${t.candidates[0] || "쓸 수 없음"}` }));
   tierOptions.push({ value: DIRECT, label: "직접 선택" });
@@ -839,6 +866,11 @@ async function loadAssistModels() {
   );
   renderEfforts();
   return true;
+}
+
+function refreshAssistModels() {
+  if (document.visibilityState !== "visible" || Date.now() - assistLoadedAt < ASSIST_REFRESH_MS) return;
+  loadAssistModels();
 }
 
 // ensureAssistModels retries the list before a run when it failed to load, so
@@ -1098,4 +1130,7 @@ els.form.addEventListener("change", markDirty);
 els.filter.addEventListener("input", renderEpisodes);
 
 loadAll().catch((err) => setStatus(err.message, "err"));
+renderTraces();
 loadAssistModels();
+window.addEventListener("focus", refreshAssistModels);
+document.addEventListener("visibilitychange", refreshAssistModels);

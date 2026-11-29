@@ -6,7 +6,7 @@
   const load = () => { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; } };
   let saved = load(), anchors = [], jobs = [], selected = saved.anchorId || '', parentId = '', active = null;
   let timer, busy = false, additionSignature = '', ruleSignature = '', initialized = false, connected = false, refreshing = false;
-  let catalog = null, loadingModels = false;
+  let catalog = null, loadingModels = false, catalogJSON = '', modelsLoadedAt = 0;
   const canSend = () => connected && !busy && !active && !!catalog;
   const rules = new Map();
   const save = patch => { saved = {...saved, ...patch}; try { localStorage.setItem(key, JSON.stringify(saved)); } catch {} };
@@ -50,22 +50,32 @@
     $('research-effort-knob').hidden = !direct || !$('research-effort').options.length;
     $('research-tier-hint').textContent = !t ? '' : t.candidates.length ? t.candidates.join(' → ') : '이 등급의 모델을 이 Mac에서 쓸 수 없습니다.';
   }
-  async function loadModels() {
-    if (catalog || loadingModels) return;
+  // loadModels fetches the gateway's list; force refetches one already loaded
+  // and redraws only when it changed. Picks are restored from the saved state.
+  async function loadModels(force = false) {
+    if ((catalog && !force) || loadingModels) return;
     loadingModels = true;
     try {
-      catalog = await api('/api/models');
+      const next = await api('/api/models'), json = JSON.stringify(next);
+      modelsLoadedAt = Date.now();
+      if (json === catalogJSON) return;
+      catalog = next; catalogJSON = json;
       $('research-tier').replaceChildren(...catalog.tiers.map(t => option(t.id, `${t.label} · ${t.candidates[0] || '쓸 수 없음'}`)), option(DIRECT, '직접 선택'));
       $('research-model').replaceChildren(...catalog.models.map(m => option(modelKey(m), `${providerName(m.provider)} · ${m.label}${m.isNew ? ' · 새 모델' : ''}`)));
       if (!restore('research-tier', saved.tier)) restore('research-tier', catalog.defaultTier);
       restore('research-model', saved.model);
       fillEfforts();
     } catch (e) {
-      catalog = null;
+      catalog = null; catalogJSON = '';
       $('research-tier').replaceChildren(option('', 'llm-gateway에 연결하지 못했습니다'));
       $('research-tier-hint').textContent = e.message;
     } finally { loadingModels = false; $('research-send').disabled = !canSend(); }
   }
+  // Coming back to the report refetches the list (at most every 30 s), so a
+  // model the gateway learned about while the page stayed open shows up.
+  const refreshModels = () => { if (document.visibilityState === 'visible' && connected && Date.now() - modelsLoadedAt > 30000) loadModels(true); };
+  addEventListener('focus', refreshModels);
+  document.addEventListener('visibilitychange', refreshModels);
   function choice() {
     if ($('research-tier').value !== DIRECT) return {tier: $('research-tier').value};
     const [provider, model] = $('research-model').value.split(':');
