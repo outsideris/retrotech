@@ -73,7 +73,7 @@ npm run dist                      # 패키징 → dist/mac-arm64/RetroTech Edito
   [docs/plan/episode-editor-app.md](docs/plan/episode-editor-app.md).
 - **AI Assist:** 우측 `✦ Assist` 사이드바의 프롬프트 실행과 대본 분석은 이 Mac 의
   [llm-gateway](https://github.com/outsideris/llm-gateway)(Claude·Codex CLI 를 대신 실행하는 로컬 게이트웨이)에
-  요청한다. 앱은 AI CLI 를 직접 실행하지 않고 모델 목록도 두지 않는다. 기본은 **등급**(최상·최고·일반·경량)으로
+  요청한다. 앱은 AI CLI 를 직접 실행하지 않고 모델 목록도 두지 않는다. 기본은 **등급**(Frontier·Deep·Standard·Light)으로
   고르고, **직접 선택**을 고르면 게이트웨이가 알려 준 모델과 그 모델이 받는 effort 를 고른다. 게이트웨이가
   꺼져 있으면 "llm-gateway가 실행 중이 아닙니다"와 `llm-gateway check` 를 안내한다. 데스크톱 앱이 채택하는
   로그인 셸 PATH 는 이제 wrangler(R2 업로드)용이다.

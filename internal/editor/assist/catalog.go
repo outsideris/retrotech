@@ -19,7 +19,9 @@ type Catalog struct {
 	Problems []string `json:"problems,omitempty"`
 }
 
-// TierInfo is one tier option. Candidates are the models it would try on this
+// TierInfo is one tier option. Label is the tier's English name ("Frontier"),
+// not the gateway's Korean label: the user found 최상/최고 harder to tell apart
+// (2026-11-29). Candidates are the models it would try on this
 // Mac, in order ("Opus 5.5 high"), so the picker can say what a tier means
 // today and what it falls back to; one the gateway is skipping for a usage
 // limit says until when.
@@ -76,7 +78,7 @@ func catalogFrom(m *llmgateway.Models) Catalog {
 		}
 	}
 	for _, t := range m.Tiers {
-		info := TierInfo{ID: t.ID, Label: t.Label, Candidates: []string{}}
+		info := TierInfo{ID: t.ID, Label: tierLabel(t.ID), Candidates: []string{}}
 		for _, cand := range t.Candidates {
 			if cand.Model == "" {
 				continue // not on this Mac, or denied by the gateway's policy
@@ -94,4 +96,12 @@ func catalogFrom(m *llmgateway.Models) Catalog {
 		c.Tiers = append(c.Tiers, info)
 	}
 	return c
+}
+
+// tierLabel is the English name the pickers show for a tier id.
+func tierLabel(id string) string {
+	if id == "" {
+		return id
+	}
+	return strings.ToUpper(id[:1]) + id[1:]
 }

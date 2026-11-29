@@ -48,7 +48,7 @@ func TestLoadCatalogFollowsTheGatewayList(t *testing.T) {
 		tiers[tier.ID] = tier.Candidates
 		order = append(order, tier.ID+"="+tier.Label)
 	}
-	if !reflect.DeepEqual(order, []string{"frontier=최상", "deep=최고", "standard=일반", "light=경량"}) {
+	if !reflect.DeepEqual(order, []string{"frontier=Frontier", "deep=Deep", "standard=Standard", "light=Light"}) {
 		t.Errorf("tiers = %v", order)
 	}
 	if got := tiers["standard"]; !reflect.DeepEqual(got, []string{"Opus 5.5 high", "GPT-6.2-Sol high"}) {

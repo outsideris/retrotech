@@ -54,7 +54,7 @@ cd desktop && npm test   # 데스크톱 앱(Electron 메인 프로세스) JS 테
 - 페이지 HTML 의 시각 렌더는 **스크린샷 비교**(참고 빌드 `_ref_dist` 대비)로 수동 검증했다. 자동 스냅샷은 없음.
 - `cmd/build` 의 파일 쓰기·정적 복사·CSS 핑거프린트 경로 자체(빌드 성공으로 간접 확인).
 - 운영 호스트 동작(압축/캐시/HTTPS) — 별도 확인.
-- **Assist 사이드바 JS**(`app.js` 의 `loadAssistModels`/`renderEfforts`/`showAssistPick`/`fillSelect`): 모듈로 분리되어 있지 않아 단위 테스트가 없다. 실행 중인 앱을 브라우저로 직접 확인한다(2026-11-29: 기본 `일반 · Opus 5.5 high` 와 후보 줄, 직접 선택의 모델·effort, 모델을 바꾸면 그 모델의 effort 만, 저장값 복원, 게이트웨이가 꺼졌을 때의 안내, 콘솔 오류 없음). Go 쪽은 DOM id 계약만 지킨다. 2026-11-28 이전의 카탈로그·CLI 확인 기록은 git 이력에 있다.
+- **Assist 사이드바 JS**(`app.js` 의 `loadAssistModels`/`renderEfforts`/`showAssistPick`/`fillSelect`): 모듈로 분리되어 있지 않아 단위 테스트가 없다. 실행 중인 앱을 브라우저로 직접 확인한다(2026-11-29: 기본 `Standard · Opus 5.5 high` 와 후보 줄, 직접 선택의 모델·effort, 모델을 바꾸면 그 모델의 effort 만, 저장값 복원, 게이트웨이가 꺼졌을 때의 안내, 콘솔 오류 없음). Go 쪽은 DOM id 계약만 지킨다. 2026-11-28 이전의 카탈로그·CLI 확인 기록은 git 이력에 있다.
 - **실제 게이트웨이 호출:** 단위 테스트는 가짜 게이트웨이만 쓴다(구독 사용량을 쓰고 답이 매번 달라서). 게이트웨이를 거친 실제 실행은 실행 중인 앱의 `POST /_write/api/assist/run`·`analyze` 와 조사 리더로 짧게 확인한다. 모델 목록·effort 상한·격리의 정확성은 llm-gateway 의 책임이고 그 저장소에서 검증한다.
 
 ## 후보 (향후)

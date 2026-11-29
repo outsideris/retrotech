@@ -26,7 +26,7 @@ go build -o .local-bin/retrotech-research ./cmd/research
 - 새 Mac에서는 dotfiles 셋업의 `dotfiles link`(`~/Dropbox/App/dotfiles`의 manifest 항목)가 이 링크를 만든다(2026-10-31). dotfiles 없이 만들 때는 `mkdir -p ~/.agents/skills && ln -s ~/Dropbox/Documents/retrotech/skills/research-retrotech ~/.agents/skills/research-retrotech`.
 - 리더는 시작할 때 `-skill` 폴더에 `SKILL.md`가 없으면 실행하지 않고 그 경로를 알려 준다. 링크가 없거나 끊겼거나 Dropbox 동기화가 끝나지 않은 경우다(2026-10-31). 그 전에는 읽지 못한 스킬 파일을 건너뛰고 조사해서, 스킬이 없어진 것을 몇 주 동안 몰랐다.
 - `~/.codex/skills`에는 두지 않는다. 그 폴더는 Codex가 설치·관리하는 스킬 자리이고, 두 곳에 있으면 Codex 스킬 목록에 두 번 나온다.
-- 2026-10-31 복구: 스킬은 M1 Max의 `~/.codex/skills`에만 있다가 M5 Max로 옮길 때 빠졌고, M1 Max를 포맷하면서 사라졌다. 그동안 리더는 스킬 없이 조사했다. Codex 앱에 남은 옛 대화 기록과 보고서 `versions/`의 백업으로 먼저 되살렸고, 이어서 M1 Max의 Time Machine 백업(NAS, 포맷 전 10/11 13:05 스냅숏)에서 원본 폴더를 받아 대조했다. 7개 파일 중 5개는 복구본과 같았다. `references/research-dossier.md`는 원본으로 바꿨고, `references/interactive-research.md`는 원본(9/30)에서 모델 문단의 이름과 날짜만 지금 목록(GPT-6.1 Sol)에 맞췄다. 지금 스킬은 그 한 줄을 빼면 원본과 같다.
+- 2026-10-31 복구: 스킬은 M1 Max의 `~/.codex/skills`에만 있다가 M5 Max로 옮길 때 빠졌고, M1 Max를 포맷하면서 사라졌다. 그동안 리더는 스킬 없이 조사했다. Codex 앱에 남은 옛 대화 기록과 보고서 `versions/`의 백업으로 먼저 되살렸고, 이어서 M1 Max의 Time Machine 백업(NAS, 포맷 전 10/11 13:05 스냅숏)에서 원본 폴더를 받아 대조했다. 7개 파일 중 5개는 복구본과 같았다. `references/research-dossier.md`는 원본으로 바꿨고, `references/interactive-research.md`는 원본(9/30)에서 모델 문단의 이름과 날짜만 지금 목록(GPT-6.1 Sol)에 맞췄다. 지금 스킬은 그 한 줄을 빼면 원본과 같다. 2026-11-29 게이트웨이 전환에 맞춰 같은 파일의 모델 문단(이제 등급과 직접 선택을 안내한다)과 CLI 실행을 말하는 세 문장을 고쳤다.
 
 ## 읽기와 조사
 
@@ -42,10 +42,11 @@ go build -o .local-bin/retrotech-research ./cmd/research
 조사는 이 Mac의 [llm-gateway](https://github.com/outsideris/llm-gateway)가 실행한다(2026-11-29부터). 리더는 Claude·Codex CLI를 직접 실행하지 않고, 모델 목록·로그인·격리·한도·오류 문구를 게이트웨이에 맡긴다. 게이트웨이는 각 Mac에 terrarium으로 설치되어 있고 소켓은 `~/.local/state/llm-gateway/gateway.sock`(`LLM_GATEWAY_SOCKET`으로 바꿀 수 있다)이다. 게이트웨이 사용법과 등급별 후보는 llm-gateway의 [앱 연결 안내](https://github.com/outsideris/llm-gateway/blob/main/docs/USAGE.md)에 있다.
 
 - **조사 모델** 메뉴는 연결할 때 게이트웨이에서 받은 목록(`GET /api/models` → 게이트웨이 `GET /v1/models`)으로 채운다. 리더에는 모델 이름이나 effort 목록이 없다.
-- 기본은 **등급**이다. 최상·최고·일반·경량 가운데 고르면 게이트웨이가 모델과 effort를 정하고 새 버전을 따라간다. 처음 열면 게이트웨이의 기본 등급(일반)이다. 메뉴 아래에 그 등급이 이 Mac에서 시도할 모델이 순서대로 보인다. 제공자를 정하지 않으므로 앞 후보가 한도에 걸리면 다음 후보가 답한다.
+- 기본은 **등급**이다. Frontier·Deep·Standard·Light 가운데 고르면 게이트웨이가 모델과 effort를 정하고 새 버전을 따라간다. 처음 열면 게이트웨이의 기본 등급(Standard)이다. 화면에는 게이트웨이의 한국어 라벨 대신 영어 이름을 쓴다. 메뉴 아래에 그 등급이 이 Mac에서 시도할 모델이 순서대로 보인다. 제공자를 정하지 않으므로 앞 후보가 한도에 걸리면 다음 후보가 답한다.
 - **직접 선택**을 고르면 지금까지처럼 모델과 깊이(effort)를 고른다. 모델은 계열 이름(`opus`, `sol`)으로 보내 새 버전을 따라가고, 깊이는 고른 모델이 받는 값만 보인다(처음에는 high).
-- 원자료를 여럿 대조하는 질문은 **최고**(Opus·Sol xhigh)가 맞다. 짧은 사실 확인은 **일반**으로 충분하다.
-- 게이트웨이는 Fable을 막지 않고 최상 등급의 첫 후보로 쓴다. 리더도 Fable을 빼지 않는다(2026-11-29 사용자 결정). 이전에는 `-p` 실행이 사용 크레딧 청구 전에 묻지 않는다는 이유로 Fable을 뺐다.
+- 원자료를 여럿 대조하는 질문은 **Deep**(Opus·Sol xhigh)이 맞다. 짧은 사실 확인은 **Standard**로 충분하다.
+- 게이트웨이는 Fable을 막지 않고 Frontier 등급의 첫 후보로 쓴다. 리더도 Fable을 빼지 않는다(2026-11-29 사용자 결정). 이전에는 `-p` 실행이 사용 크레딧 청구 전에 묻지 않는다는 이유로 Fable을 뺐다.
+- 메뉴는 HTML을 열고 연결될 때 한 번 받는다. 열어 둔 채로 CLI가 업데이트돼 새 버전이 나오면, 등급이나 계열로 보낸 질문은 게이트웨이가 요청 때 정하므로 바로 새 버전이 답한다. 메뉴의 글과 직접 선택의 모델 목록은 HTML을 새로 고칠 때 바뀐다.
 - 추가 조사에는 **실제로 답한 모델과 effort**가 남는다. 등급으로 물었으면 게이트웨이가 고른 모델이다. 게이트웨이 이전에 저장된 조사는 그때 고른 모델 이름을 그대로 보여 준다.
 
 로그인은 각 CLI에서 한다(`claude auth login`, `codex login`). 리더와 게이트웨이는 API 키를 읽거나 저장하지 않는다. 게이트웨이가 꺼져 있으면 메뉴에 "llm-gateway에 연결하지 못했습니다"와 확인 방법(`llm-gateway check`)이 보이고 **조사하기**가 꺼진다. 사이드바가 몇 초마다 다시 확인하므로 게이트웨이를 켜면 새로 고치지 않아도 메뉴가 채워진다.

@@ -211,8 +211,8 @@ func TestHTTPJobsCancellationAndSecurity(t *testing.T) {
 // fakeCatalog stands in for the gateway's model list.
 func fakeCatalog(context.Context) (assist.Catalog, error) {
 	return assist.Catalog{DefaultTier: "standard", Tiers: []assist.TierInfo{
-		{ID: "deep", Label: "최고", Candidates: []string{"Opus 5.5 xhigh", "GPT-6.2-Sol xhigh"}},
-		{ID: "standard", Label: "일반", Candidates: []string{"Opus 5.5 high", "GPT-6.2-Sol high"}},
+		{ID: "deep", Label: "Deep", Candidates: []string{"Opus 5.5 xhigh", "GPT-6.2-Sol xhigh"}},
+		{ID: "standard", Label: "Standard", Candidates: []string{"Opus 5.5 high", "GPT-6.2-Sol high"}},
 	}, Models: []assist.ModelInfo{
 		{Provider: "claude", Model: "opus", Label: "Opus 5.5", Efforts: []string{"low", "medium", "high", "xhigh", "max"}},
 		{Provider: "codex", Model: "sol", Label: "GPT-6.2-Sol", Efforts: []string{"low", "medium", "high", "xhigh", "max", "ultra"}},
