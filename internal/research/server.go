@@ -13,26 +13,40 @@ import (
 	"time"
 
 	"github.com/outsideris/retrotech/internal/editor/assist"
+	"github.com/outsideris/retrotech/internal/llmgateway"
 )
 
 type Server struct {
-	Store   *Store
-	Run     Runner
+	Store *Store
+	Run   Runner
+	// Catalog lists the sidebar's tiers and models (GET /api/models).
+	Catalog func(context.Context) (assist.Catalog, error)
 	cancels map[string]context.CancelFunc
 }
 
+// NewServer serves a report. A nil run uses the llm-gateway on this Mac, which
+// also supplies the model menu.
 func NewServer(s *Store, run Runner) *Server {
+	gw := llmgateway.New("")
 	if run == nil {
-		run = CLIRunner
+		run = GatewayRunner(gw)
 	}
-	return &Server{Store: s, Run: run, cancels: map[string]context.CancelFunc{}}
+	catalog := func(ctx context.Context) (assist.Catalog, error) { return assist.LoadCatalog(ctx, gw) }
+	return &Server{Store: s, Run: run, Catalog: catalog, cancels: map[string]context.CancelFunc{}}
 }
-func CLIRunner(ctx context.Context, prompt string, r Request, dir string, progress func(string)) (*Result, error) {
-	raw, e := assist.RunResearch(ctx, prompt, assist.ResearchOptions{Provider: r.Provider, Model: r.Model, Effort: r.Effort, Directory: dir, Schema: Schema, Progress: progress})
-	if e != nil {
-		return nil, e
+
+// GatewayRunner runs investigations through the llm-gateway. The gateway
+// answers once the run ends, so the sidebar shows one progress line meanwhile.
+func GatewayRunner(gw *llmgateway.Client) Runner {
+	return func(ctx context.Context, prompt string, r Request, progress func(string)) (*Result, Answered, error) {
+		progress("llm-gateway가 원자료를 확인하고 답변을 구성하고 있습니다.")
+		raw, meta, e := assist.RunResearch(ctx, gw, prompt, r.choice(), Schema)
+		if e != nil {
+			return nil, Answered{}, errors.New(assist.ErrorMessage(e))
+		}
+		res, e := DecodeResult(raw)
+		return res, Answered{Provider: meta.Provider, Model: meta.Model, Effort: meta.Effort}, e
 	}
-	return DecodeResult(raw)
 }
 func (s *Server) Close() {
 	s.Store.mu.Lock()
@@ -83,13 +97,16 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(b)
 	case r.Method == "GET" && r.URL.Path == "/api/state":
 		anchors, st := s.Store.Snapshot()
-		ps := map[string]bool{}
-		for _, p := range assist.Providers() {
-			if p.Name() == "codex" || p.Name() == "claude" {
-				ps[p.Name()] = p.Available()
-			}
+		send(w, 200, map[string]any{"anchors": anchors, "state": st, "reportId": hash([]byte(s.Store.Dir))[:16]})
+	case r.Method == "GET" && r.URL.Path == "/api/models":
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		c, e := s.Catalog(ctx)
+		if e != nil {
+			fail(w, assist.HTTPStatus(e), errors.New(assist.ErrorMessage(e)))
+			return
 		}
-		send(w, 200, map[string]any{"anchors": anchors, "state": st, "providers": ps, "reportId": hash([]byte(s.Store.Dir))[:16]})
+		send(w, 200, c)
 	case r.Method == "POST" && r.URL.Path == "/api/jobs":
 		var req Request
 		if e := decode(r, &req); e != nil {
@@ -188,11 +205,8 @@ func (s *Server) Start(req Request) (*Job, error) {
 	if len([]rune(req.Question)) < 2 || len([]rune(req.Question)) > 4000 {
 		return nil, errors.New("질문은 2~4,000자로 입력해 주세요")
 	}
-	switch e := assist.ValidateResearch(req.Provider, req.Model, req.Effort); {
-	case errors.Is(e, assist.ErrResearchEffort):
-		return nil, errors.New("조사 effort를 확인해 주세요")
-	case e != nil:
-		return nil, errors.New("지원하지 않는 조사 모델입니다")
+	if e := req.choice().Validate(); e != nil {
+		return nil, e
 	}
 	s.Store.mu.Lock()
 	defer s.Store.mu.Unlock()
@@ -214,23 +228,29 @@ func (s *Server) Start(req Request) (*Job, error) {
 	if e := s.Store.checkFiles(); e != nil {
 		return nil, e
 	}
-	j := &Job{ID: newID(), Request: req, ChapterID: a.ChapterID, CreatedAt: now(), UpdatedAt: now(), Status: "running", Progress: "로컬 CLI에 조사 요청을 전달하고 있습니다."}
+	j := &Job{ID: newID(), Request: req, ChapterID: a.ChapterID, CreatedAt: now(), UpdatedAt: now(), Status: "running", Progress: "llm-gateway에 조사 요청을 전달하고 있습니다."}
 	s.Store.State.Jobs = append(s.Store.State.Jobs, j)
 	if e := s.Store.saveLocked(false); e != nil {
 		s.Store.State.Jobs = s.Store.State.Jobs[:len(s.Store.State.Jobs)-1]
 		return nil, e
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	// A backstop: the gateway stops the CLI at assist.ResearchTimeoutSec and
+	// answers with its own timeout error well before this.
+	ctx, cancel := context.WithTimeout(context.Background(), researchDeadline)
 	s.cancels[j.ID] = cancel
 	prompt := s.Store.promptLocked(j, a)
 	copyJob := *j
 	go s.work(ctx, j.ID, prompt, req, cancel)
 	return &copyJob, nil
 }
+
+// researchDeadline is how long a job may wait for the gateway in all: its run
+// limit plus the grace assist.Run allows, plus a minute.
+const researchDeadline = time.Duration(assist.ResearchTimeoutSec)*time.Second + 2*time.Minute
+
 func (s *Server) work(ctx context.Context, id, prompt string, req Request, cancel context.CancelFunc) {
 	defer cancel()
-	dir := filepath.Join(s.Store.Dir, ".research/jobs", id)
-	result, e := s.Run(ctx, prompt, req, dir, func(message string) {
+	result, answered, e := s.Run(ctx, prompt, req, func(message string) {
 		s.Store.mu.Lock()
 		defer s.Store.mu.Unlock()
 		if j := s.Store.job(id); j != nil {
@@ -249,6 +269,9 @@ func (s *Server) work(ctx context.Context, id, prompt string, req Request, cance
 	}
 	j.UpdatedAt = now()
 	j.Result = result
+	if e == nil && answered.Model != "" {
+		j.Answered = &answered
+	}
 	switch {
 	case ctx.Err() == context.Canceled:
 		j.Status = "cancelled"
@@ -256,7 +279,7 @@ func (s *Server) work(ctx context.Context, id, prompt string, req Request, cance
 		j.Result = nil
 	case ctx.Err() == context.DeadlineExceeded:
 		j.Status = "failed"
-		j.Error = "조사 시간이 20분을 넘었습니다. 범위를 좁혀 다시 요청해 주세요."
+		j.Error = fmt.Sprintf("조사 시간이 %d분을 넘었습니다. 범위를 좁혀 다시 요청해 주세요.", assist.ResearchTimeoutSec/60)
 	case e != nil:
 		j.Status = "failed"
 		j.Error = e.Error()

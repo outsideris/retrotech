@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/outsideris/retrotech/internal/llmgateway"
 )
 
 // ScriptRef is one reference the model titled for a link extracted from the
@@ -27,16 +29,21 @@ type ScriptMeta struct {
 	References  []ScriptRef `json:"references"`
 }
 
-// AnalyzeScript asks the provider to read a podcast script (markdown) and
+// AnalyzeTimeoutSec is how long the gateway may spend on one script: it reads
+// a whole transcript and titles every link in it, so it gets far longer than
+// an interactive prompt.
+const AnalyzeTimeoutSec = 600
+
+// AnalyzeScript asks the gateway to read a podcast script (markdown) and
 // return title/id/description plus a titled reference entry for every link in
 // the script, then parses that JSON. The links themselves are extracted in Go
 // (ExtractLinks) and reconciled afterwards, so the reference list always covers
 // exactly the script's links in document order — the model only supplies
 // titles. The Meta is the call's telemetry, so a script import shows up in the
 // usage trace like any other run.
-func AnalyzeScript(ctx context.Context, p Provider, opts Options, script string) (ScriptMeta, Meta, error) {
+func AnalyzeScript(ctx context.Context, gw *llmgateway.Client, choice Choice, script string) (ScriptMeta, Meta, error) {
 	links := ExtractLinks(script)
-	out, meta, err := p.Run(ctx, analyzePrompt(script, links), opts)
+	out, meta, err := RunText(ctx, gw, Call{Feature: "analyze", Choice: choice, Prompt: analyzePrompt(script, links), TimeoutSec: AnalyzeTimeoutSec})
 	if err != nil {
 		return ScriptMeta{}, meta, err
 	}

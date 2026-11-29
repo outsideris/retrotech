@@ -10,14 +10,14 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/outsideris/retrotech/internal/editor/assist"
+	"github.com/outsideris/retrotech/internal/llmgateway"
+	"github.com/outsideris/retrotech/internal/llmgateway/gatewaytest"
 )
 
 const testOrigin = "http://127.0.0.1:49327"
@@ -164,15 +164,15 @@ func awaitJob(t *testing.T, s *Store, id string, status string) {
 func TestHTTPJobsCancellationAndSecurity(t *testing.T) {
 	s := fixture(t)
 	gate := make(chan bool, 1)
-	app := NewServer(s, func(ctx context.Context, p string, r Request, dir string, progress func(string)) (*Result, error) {
+	app := NewServer(s, func(ctx context.Context, p string, r Request, progress func(string)) (*Result, Answered, error) {
 		if !strings.Contains(p, "Original one.") {
-			return nil, errors.New("missing story")
+			return nil, Answered{}, errors.New("missing story")
 		}
 		select {
 		case <-gate:
-			return result(), nil
+			return result(), Answered{}, nil
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, Answered{}, ctx.Err()
 		}
 	})
 	defer app.Close()
@@ -208,89 +208,131 @@ func TestHTTPJobsCancellationAndSecurity(t *testing.T) {
 	awaitJob(t, s, j.ID, "cancelled")
 }
 
-// menu reads one of the sidebar's selects from the embedded panel, in order.
-func menu(t *testing.T, id string) []string {
-	t.Helper()
-	panel, e := assets.ReadFile("assets/panel.html")
-	if e != nil {
-		t.Fatal(e)
-	}
-	sel := regexp.MustCompile(`<select id="` + id + `">(.*?)</select>`).FindSubmatch(panel)
-	if sel == nil {
-		t.Fatalf("no #%s menu in the panel", id)
-	}
-	var values []string
-	for _, m := range regexp.MustCompile(`<option value="([^"]+)"`).FindAllSubmatch(sel[1], -1) {
-		values = append(values, string(m[1]))
-	}
-	return values
+// fakeCatalog stands in for the gateway's model list.
+func fakeCatalog(context.Context) (assist.Catalog, error) {
+	return assist.Catalog{DefaultTier: "standard", Tiers: []assist.TierInfo{
+		{ID: "deep", Label: "최고", Candidates: []string{"Opus 5.5 xhigh", "GPT-6.2-Sol xhigh"}},
+		{ID: "standard", Label: "일반", Candidates: []string{"Opus 5.5 high", "GPT-6.2-Sol high"}},
+	}, Models: []assist.ModelInfo{
+		{Provider: "claude", Model: "opus", Label: "Opus 5.5", Efforts: []string{"low", "medium", "high", "xhigh", "max"}},
+		{Provider: "codex", Model: "sol", Label: "GPT-6.2-Sol", Efforts: []string{"low", "medium", "high", "xhigh", "max", "ultra"}},
+	}}, nil
 }
 
-// The menu is static HTML while the server checks requests with
-// assist.ValidateResearch. For every model in the Assist catalog at every
-// level, the server must accept exactly what the menu offers: otherwise a menu
-// choice fails only after the host has written the question.
-func TestModelMenuIsWhatTheServerAccepts(t *testing.T) {
-	models, efforts := menu(t, "research-model"), menu(t, "research-effort")
-	// The first entry and the preselected level are the documented default.
-	panel, _ := assets.ReadFile("assets/panel.html")
-	if len(models) == 0 || models[0] != "codex:gpt-6.1-sol" || !bytes.Contains(panel, []byte(`<option value="high" selected>`)) {
-		t.Fatalf("menu default is not GPT-6.1 Sol / high: %v", models)
-	}
+// The sidebar's menus come from the gateway: a tier by default, or a model and
+// effort. The server checks only the shape of the pick; the gateway owns the
+// list, so a request carries the pick to the runner unchanged.
+func TestModelChoiceReachesTheRunner(t *testing.T) {
 	s := fixture(t)
 	var mu sync.Mutex
-	ran := map[string]bool{}
-	app := NewServer(s, func(ctx context.Context, p string, r Request, dir string, progress func(string)) (*Result, error) {
+	var got []Request
+	app := NewServer(s, func(ctx context.Context, p string, r Request, progress func(string)) (*Result, Answered, error) {
 		mu.Lock()
-		defer mu.Unlock()
-		ran[r.Provider+":"+r.Model+"/"+r.Effort] = true
-		return result(), nil
+		got = append(got, r)
+		mu.Unlock()
+		return result(), Answered{Provider: "codex", Model: "gpt-6.2-sol", Effort: "xhigh"}, nil
 	})
 	defer app.Close()
-	catalog, want := map[string]bool{}, map[string]bool{}
-	for _, p := range assist.Providers() {
-		for _, m := range p.Models() {
-			choice := p.Name() + ":" + m.ID
-			catalog[choice] = true
-			for _, effort := range []string{"low", "medium", "high", "xhigh", "max", "ultra"} {
-				body, _ := json.Marshal(Request{AnchorID: s.Anchors[1].ID, Question: "What happened?", Provider: p.Name(), Model: m.ID, Effort: effort})
-				w := request(app, "POST", "/api/jobs", string(body), testOrigin)
-				switch {
-				case !slices.Contains(efforts, effort):
-					if w.Code != 400 || !strings.Contains(w.Body.String(), "조사 effort를 확인해 주세요") {
-						t.Errorf("%s/%s: level not in the menu, got %d %s", choice, effort, w.Code, w.Body)
-					}
-				case !slices.Contains(models, choice):
-					if w.Code != 400 || !strings.Contains(w.Body.String(), "지원하지 않는 조사 모델입니다") {
-						t.Errorf("%s/%s: model not in the menu, got %d %s", choice, effort, w.Code, w.Body)
-					}
-				case w.Code != 202:
-					t.Errorf("%s/%s: in the menu but refused: %d %s", choice, effort, w.Code, w.Body)
-				default:
-					want[choice+"/"+effort] = true
-					var j Job
-					json.Unmarshal(w.Body.Bytes(), &j)
-					awaitJob(t, s, j.ID, "completed")
-				}
-			}
+	run := func(body string) *httptest.ResponseRecorder {
+		return request(app, "POST", "/api/jobs", `{"anchorId":"research-p-002","question":"What happened?",`+body+`,"parentId":""}`, testOrigin)
+	}
+	for _, body := range []string{
+		`"tier":"deep","model":"opus"`,
+		`"tier":"deep","effort":"high"`,
+		`"provider":"codex","effort":"high"`,
+		`"provider":"","model":"","effort":""`,
+	} {
+		if w := run(body); w.Code != 400 {
+			t.Errorf("%s: %d %s", body, w.Code, w.Body)
 		}
 	}
-	for _, choice := range models {
-		if !catalog[choice] {
-			t.Errorf("menu offers %s, which no installed CLI lists", choice)
+	for _, body := range []string{`"tier":"deep"`, `"provider":"claude","model":"fable","effort":"max"`} {
+		w := run(body)
+		if w.Code != 202 {
+			t.Fatalf("%s: %d %s", body, w.Code, w.Body)
 		}
+		var j Job
+		json.Unmarshal(w.Body.Bytes(), &j)
+		awaitJob(t, s, j.ID, "completed")
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(want) != len(models)*len(efforts) || !reflect.DeepEqual(ran, want) {
-		t.Errorf("CLI runs %v, want each menu model at each menu level", ran)
+	want := []Request{
+		{AnchorID: "research-p-002", Question: "What happened?", Tier: "deep"},
+		{AnchorID: "research-p-002", Question: "What happened?", Provider: "claude", Model: "fable", Effort: "max"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("runner got %+v, want %+v", got, want)
+	}
+	// The saved addition names what answered, not the tier that was asked.
+	_, st := s.Snapshot()
+	if a := st.Jobs[0].Answered; a == nil || a.Model != "gpt-6.2-sol" || a.Effort != "xhigh" {
+		t.Errorf("answered = %+v", a)
+	}
+	h, _ := os.ReadFile(filepath.Join(s.Dir, "index.html"))
+	if !bytes.Contains(h, []byte("<span>gpt-6.2-sol · xhigh</span>")) {
+		t.Error("the addition lost the model that answered")
+	}
+	m, _ := os.ReadFile(filepath.Join(s.Dir, "research.md"))
+	if !bytes.Contains(m, []byte(" · gpt-6.2-sol / xhigh\n")) {
+		t.Errorf("research.md lost the model that answered:\n%s", m)
 	}
 }
 
-// The installed report already holds answers from a model the menu has since
-// dropped. They still load and render under the model that wrote them, and a
-// follow-up runs on a current pick: only new requests are checked.
-func TestRetiredModelHistoryStaysUsable(t *testing.T) {
+// GET /api/models serves the gateway's list, or its error for the sidebar.
+func TestModelsEndpoint(t *testing.T) {
+	s := fixture(t)
+	app := NewServer(s, func(context.Context, string, Request, func(string)) (*Result, Answered, error) {
+		return nil, Answered{}, errors.New("unused")
+	})
+	defer app.Close()
+	app.Catalog = fakeCatalog
+	w := request(app, "GET", "/api/models", "", testOrigin)
+	var c assist.Catalog
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &c) != nil || c.DefaultTier != "standard" || len(c.Models) != 2 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	app.Catalog = func(ctx context.Context) (assist.Catalog, error) {
+		return assist.LoadCatalog(ctx, llmgateway.New(gatewaytest.Off(t)))
+	}
+	w = request(app, "GET", "/api/models", "", testOrigin)
+	if w.Code != 503 || !strings.Contains(w.Body.String(), "llm-gateway가 실행 중이 아닙니다") {
+		t.Fatalf("gateway off: %d %s", w.Code, w.Body)
+	}
+}
+
+// The default runner asks the gateway for web search and the result schema
+// and keeps what answered; a gateway error becomes the job's message.
+func TestGatewayRunner(t *testing.T) {
+	gw := gatewaytest.New(t)
+	raw, _ := json.Marshal(result())
+	gw.Reply = func(req llmgateway.Request) (int, string) {
+		return 200, `{"ok":true,"provider":"codex","model":"gpt-6.2-sol","effort":"xhigh","tier":"deep","text":"","json":` + string(raw) + `}`
+	}
+	var progress []string
+	res, answered, e := GatewayRunner(gw.Client())(t.Context(), "Prompt", Request{Tier: "deep"}, func(m string) { progress = append(progress, m) })
+	if e != nil {
+		t.Fatal(e)
+	}
+	if res.Title != "A follow-up" || answered != (Answered{Provider: "codex", Model: "gpt-6.2-sol", Effort: "xhigh"}) || len(progress) != 1 {
+		t.Errorf("result %+v, answered %+v, progress %v", res, answered, progress)
+	}
+	req := gw.Requests()[0]
+	if req.App != "retrotech" || req.Feature != "research" || req.Web != "search" || req.Tier != "deep" || req.TimeoutSec != 900 || string(req.Schema) != Schema {
+		t.Errorf("request = %+v", req)
+	}
+	gw.Reply = func(llmgateway.Request) (int, string) {
+		return 504, `{"ok":false,"error":{"code":"timeout","message":"Codex가 900초 안에 답하지 않았습니다","hint":"질문 범위를 좁히세요."}}`
+	}
+	if _, _, e := GatewayRunner(gw.Client())(t.Context(), "Prompt", Request{Tier: "deep"}, func(string) {}); e == nil || e.Error() != "Codex가 900초 안에 답하지 않았습니다 — 질문 범위를 좁히세요." {
+		t.Errorf("error = %v", e)
+	}
+}
+
+// The installed report already holds answers saved before the gateway, which
+// name the model they asked for. They still load and render under it, and a
+// follow-up runs on a current pick.
+func TestPreGatewayHistoryStaysUsable(t *testing.T) {
 	s := fixture(t)
 	old := completed(s)
 	old.Request.Model = "gpt-6-sol"
@@ -305,24 +347,33 @@ func TestRetiredModelHistoryStaysUsable(t *testing.T) {
 	if !bytes.Contains(h, []byte("<span>gpt-6-sol · high</span>")) {
 		t.Fatal("history lost the model that answered")
 	}
-	app := NewServer(restored, func(ctx context.Context, p string, r Request, dir string, progress func(string)) (*Result, error) {
-		return result(), nil
+	app := NewServer(restored, func(ctx context.Context, p string, r Request, progress func(string)) (*Result, Answered, error) {
+		return result(), Answered{Provider: "claude", Model: "claude-opus-5-5", Effort: "high"}, nil
 	})
 	defer app.Close()
-	followUp := func(model string) *httptest.ResponseRecorder {
-		body, _ := json.Marshal(Request{AnchorID: old.Request.AnchorID, Question: "And then?", Provider: "codex", Model: model, Effort: "high", ParentID: old.ID})
-		return request(app, "POST", "/api/jobs", string(body), testOrigin)
-	}
-	if w := followUp("gpt-6-sol"); w.Code != 400 {
-		t.Fatal("a dropped model was accepted for a new request")
-	}
-	w := followUp("gpt-6.1-sol")
+	body, _ := json.Marshal(Request{AnchorID: old.Request.AnchorID, Question: "And then?", Tier: "standard", ParentID: old.ID})
+	w := request(app, "POST", "/api/jobs", string(body), testOrigin)
 	if w.Code != 202 {
 		t.Fatal(w.Body.String())
 	}
 	var j Job
 	json.Unmarshal(w.Body.Bytes(), &j)
 	awaitJob(t, restored, j.ID, "completed")
+}
+
+// workbench.js looks these menus up by id; renaming one side only leaves the
+// sidebar unable to send.
+func TestPanelMenuIdsAreWiredUp(t *testing.T) {
+	panel, _ := assets.ReadFile("assets/panel.html")
+	js, _ := assets.ReadFile("assets/workbench.js")
+	for _, id := range []string{"research-tier", "research-tier-hint", "research-model", "research-model-knob", "research-effort", "research-effort-knob"} {
+		if !bytes.Contains(panel, []byte(`id="`+id+`"`)) || !bytes.Contains(js, []byte(`$('`+id+`')`)) {
+			t.Errorf("#%s is not in both panel.html and workbench.js", id)
+		}
+	}
+	if bytes.Contains(panel, []byte("<option value=\"codex:")) {
+		t.Error("the panel lists models again; the menu comes from GET /api/models")
+	}
 }
 
 // The skill once went missing with a Mac and the reader kept answering without

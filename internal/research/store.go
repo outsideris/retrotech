@@ -338,7 +338,7 @@ func renderAddition(j *Job) string {
 	if r.Correction {
 		badge = "추가 조사 · 기존 내용 정정"
 	}
-	fmt.Fprintf(&b, `<aside class="research-addition" id="research-add-%s" data-job="%s" aria-label="%s"><div class="addition-meta"><strong>%s</strong><time datetime="%s">%s</time><span>%s · %s</span></div><h3>%s</h3><div class="addition-question">질문 · %s</div>`, esc(j.ID), esc(j.ID), badge, badge, esc(j.CreatedAt), esc(strings.ReplaceAll(j.CreatedAt[:min(16, len(j.CreatedAt))], "T", " ")), esc(j.Request.Model), esc(j.Request.Effort), esc(r.Title), esc(j.Request.Question))
+	fmt.Fprintf(&b, `<aside class="research-addition" id="research-add-%s" data-job="%s" aria-label="%s"><div class="addition-meta"><strong>%s</strong><time datetime="%s">%s</time><span>%s</span></div><h3>%s</h3><div class="addition-question">질문 · %s</div>`, esc(j.ID), esc(j.ID), badge, badge, esc(j.CreatedAt), esc(strings.ReplaceAll(j.CreatedAt[:min(16, len(j.CreatedAt))], "T", " ")), esc(j.modelLabel(" · ")), esc(r.Title), esc(j.Request.Question))
 	for _, p := range r.Paragraphs {
 		fmt.Fprintf(&b, "<p>%s", strings.ReplaceAll(esc(p.Text), "\n", "<br>"))
 		for _, id := range p.SourceIDs {
@@ -369,7 +369,7 @@ func renderAdditionMD(j *Job) string {
 	if r.Correction {
 		label += " · 기존 내용 정정"
 	}
-	fmt.Fprintf(&b, "> **%s — %s**\n>\n> %s · %s / %s\n>\n> 질문: %s\n", label, mdEscape(r.Title), j.CreatedAt, j.Request.Model, j.Request.Effort, strings.ReplaceAll(mdEscape(j.Request.Question), "\n", " "))
+	fmt.Fprintf(&b, "> **%s — %s**\n>\n> %s · %s\n>\n> 질문: %s\n", label, mdEscape(r.Title), j.CreatedAt, j.modelLabel(" / "), strings.ReplaceAll(mdEscape(j.Request.Question), "\n", " "))
 	for _, p := range r.Paragraphs {
 		fmt.Fprintf(&b, ">\n> %s\n", strings.ReplaceAll(mdEscape(p.Text), "\n", "\n> ")+" ["+strings.Join(p.SourceIDs, ", ")+"]")
 	}

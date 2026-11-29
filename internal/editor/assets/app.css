@@ -529,26 +529,25 @@ button.danger:hover {
   padding: 12px 14px;
 }
 
-.assist-providers {
-  display: flex;
-  gap: 6px;
+/* .assist-knob grows to share a row; alone in the column it must not. */
+.assist-knob.assist-tier {
+  flex: none;
 }
 
-.assist-provider {
-  flex: 1;
-  font-size: 13px;
-  padding: 7px 6px;
+.assist-hint {
+  margin: -4px 0 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
-.assist-provider.selected {
-  background: var(--orange);
-  border-color: var(--orange);
-  color: #fff;
+.assist-hint:empty {
+  display: none;
 }
 
-.assist-provider:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
+.assist-hint.err {
+  color: var(--danger);
 }
 
 .assist-prompt {

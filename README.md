@@ -71,11 +71,12 @@ npm run dist                      # 패키징 → dist/mac-arm64/RetroTech Edito
   (발행은 파일만 기록하고, 배포는 기존처럼 `go run ./cmd/build` + 푸시.)
 - 합성기가 프론트매터 값을 정확히 보존해 RSS 피드를 바이트 동일하게 유지한다. 상세·설계는
   [docs/plan/episode-editor-app.md](docs/plan/episode-editor-app.md).
-- **AI Assist:** 우측 `✦ Assist` 사이드바에서 로컬 CLI(Claude/Codex/Gemini)를 골라 프롬프트를 실행한다
-  (설치된 CLI 만 활성화). **모델과 effort 를 드롭다운에서 고를 수 있고**, effort 목록은 고른 모델이
-  실제로 받는 값만 보여 준다. Claude 는 항상 모델을 골라 실행하며(`(기본)` 없음), 사용 크레딧으로 청구될
-  수 있는 Fable 은 목록에 없다. CLI 가 스스로 인증하므로 앱은 키를 보관하지 않는다. 데스크톱 앱은 시작 시
-  로그인 셸 PATH 를 채택해 CLI 들을 찾는다.
+- **AI Assist:** 우측 `✦ Assist` 사이드바의 프롬프트 실행과 대본 분석은 이 Mac 의
+  [llm-gateway](https://github.com/outsideris/llm-gateway)(Claude·Codex CLI 를 대신 실행하는 로컬 게이트웨이)에
+  요청한다. 앱은 AI CLI 를 직접 실행하지 않고 모델 목록도 두지 않는다. 기본은 **등급**(최상·최고·일반·경량)으로
+  고르고, **직접 선택**을 고르면 게이트웨이가 알려 준 모델과 그 모델이 받는 effort 를 고른다. 게이트웨이가
+  꺼져 있으면 "llm-gateway가 실행 중이 아닙니다"와 `llm-gateway check` 를 안내한다. 데스크톱 앱이 채택하는
+  로그인 셸 PATH 는 이제 wrangler(R2 업로드)용이다.
 
 ## 문서
 
@@ -93,4 +94,4 @@ npm run dist                      # 패키징 → dist/mac-arm64/RetroTech Edito
 
 ## 로컬 보고서 추가 조사
 
-`cmd/research`는 로컬 HTML 보고서에 문단별 채팅을 붙인다. Codex·Claude Code로 추가 조사한 내용과 출처를 선택한 문단 뒤에 표시하고, 질문에서 얻은 조사 규칙을 검토 후 RetroTech 스킬에 반영한다. `start-research.command`는 연결 프로그램만 켜며, 파일로 연 HTML의 같은 사이드바에서 조사한다. 실행·모델·저장·복구: [문단별 추가 조사 리더](docs/RESEARCH_WORKBENCH.md).
+`cmd/research`는 로컬 HTML 보고서에 문단별 채팅을 붙인다. llm-gateway(Codex·Claude Code)로 추가 조사한 내용과 출처를 선택한 문단 뒤에 표시하고, 질문에서 얻은 조사 규칙을 검토 후 RetroTech 스킬에 반영한다. `start-research.command`는 연결 프로그램만 켜며, 파일로 연 HTML의 같은 사이드바에서 조사한다. 실행·모델·저장·복구: [문단별 추가 조사 리더](docs/RESEARCH_WORKBENCH.md).

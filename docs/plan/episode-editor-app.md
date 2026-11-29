@@ -52,9 +52,9 @@ Electron(desktop/main.js)  ──spawn──▶  Go 사이드카(cmd/app)  ─�
   **제목만** 붙인다(제목 규칙 `refTitleRules` — DESIGN.md 「레퍼런스 제목 규칙」과 동일). 응답은
   `reconcileRefs` 로 추출 목록과 대조: 모델이 빠뜨린 링크는 앵커 텍스트 → URL 순으로 폴백, 목록에 없는
   URL 은 폐기 — 결과는 항상 "대본의 링크 전부, 문서 순서, 정확히 한 번". `/api/assist/analyze` 가
-  `references: [{title,url}]` 로 반환하고 UI 는 레퍼런스 행으로 채운다. 제한 시간: 분석 10분·일반 실행
-  3분(`assistAnalyzeTimeout`/`assistRunTimeout`) — 초과 시 CLI 가 SIGKILL 되므로 `writeAssistError` 가
-  "signal: killed" 대신 504 + 안내 메시지로 변환하고, UI 는 분석 중 경과 시간을 표시한다. **임포트는
+  `references: [{title,url}]` 로 반환하고 UI 는 레퍼런스 행으로 채운다. 제한 시간: 분석 600초·일반 실행
+  180초(게이트웨이 `timeoutSec`, `assist.AnalyzeTimeoutSec`/`assistRunTimeoutSec`) — 넘으면 게이트웨이의
+  `timeout` 오류 문구가 그대로 보이고, UI 는 분석 중 경과 시간을 표시한다. **임포트는
   초안을 쌓지 않는다**: `POST /drafts` 에 `{id}` 를 보내면 find-or-create(`FindByEpisodeID`, 최신 우선)로
   같은 에피소드 id 의 기존 초안을 재사용하고, 클라이언트는 `state.importing` 가드로 분석 중 중복 임포트를
   차단한다(같은 대본 재분석 = 기존 초안 갱신).
@@ -141,60 +141,42 @@ struct 순서로 이동). 측정: 23편 재출력 시 총 65줄 변경, **전부
 
 ## AI Assist 사이드바 (`internal/editor/assist/`)
 
-로컬 AI CLI 를 호출하는 우측 사이드바. 참고 앱(blog.outsider.ne.kr)의 assist 구조를 가볍게 가져온
-**토대** — 제공자 선택 → 프롬프트 → 실행 → 응답. 구체 AI 기능은 이후 이 위에 얹는다.
+우측 사이드바의 AI 호출. 처음(2026-06)에는 참고 앱(blog.outsider.ne.kr)처럼 Claude·Codex·Gemini CLI 를 직접
+셸 아웃하고 모델 목록(`catalog.go`)을 손으로 유지했다. **2026-11-29 부터 모든 호출이 llm-gateway 를 거친다**
+(outsideris/retrotech#9). 게이트웨이 사용법은 llm-gateway 의
+[앱 연결 안내](https://github.com/outsideris/llm-gateway/blob/main/docs/USAGE.md)가 원본이다.
 
-- **`Provider`**(Name/Available/Run) 3종, 각 CLI 의 비대화 모드로 셸 아웃:
-  - **claude**: `claude -p --output-format=json`(stdin), JSON envelope 의 `result` 추출.
-  - **codex**: `codex exec --json --skip-git-repo-check --sandbox read-only`(stdin), JSONL 의 `agent_message` 연결.
-  - **gemini**: `agy`(antigravity CLI, blog 와 동일) 또는 `gemini`, `-p <prompt>` 평문 출력.
-  - **바이너리 해석**(`resolveBinary`): 이름 후보(예: gemini→`gemini`/`agy`)를 PATH 에서 찾고, 없으면
-    알려진 설치 경로(`~/.local/bin/<cli>`)를 stat 으로 fallback. CLI 가 비정상 종료해도 stdout 의
-    메시지를 우선(예: claude 401).
-- **PATH:** `cmd/app` 이 `injectLoginPath()` 로 로그인 셸 PATH 를 채택 — GUI 앱(Finder/launchd)의 빈
-  PATH 에서도 `claude`/`codex`/`gemini` 가 터미널처럼 해석된다.
-- **튜닝·텔레메트리:** `Options{Model,Effort}` 를 Run 에 넘긴다 — claude `--model`/`--effort`,
-  codex `--model`/`-c model_reasoning_effort=`, gemini(agy) 는 미지원. 응답엔 `Meta`(model/effort/
-  durationMs/tokens/costUsd)를 담는다(claude envelope·codex usage·wall-clock).
-- **모델 카탈로그(`assist/catalog.go`):** provider 별 `Model{ID,Label,Efforts}` 목록이 **유일한 원본**
-  이다. effort 는 provider 가 아니라 **모델별 닫힌 집합** — 같은 CLI 안에서도 모델마다 상한이 다르고
-  (Luna 는 max 까지, Astra/Sol/Terra 는 ultra 까지), `Efforts` 가 비면 그 모델은 effort 플래그를 아예
-  받지 않는다(지금은 그런 모델이 없다. Haiku 5.5 로 바뀌기 전의 Haiku 4.5 가 그랬다 — CLI 는 `--effort` 를
-  받아 조용히 버린다). `assist.Validate` 가 HTTP 진입점과
-  `Run` 양쪽에서 검사하므로, 모르는 모델·모델이 못 받는 effort 는 CLI 가 돌기 전에 400 으로 끊긴다.
-  모델 id 는 별칭(`opus`)이 아니라 정식 id(`claude-opus-5-5`)라 trace 와 요청이 같은 이름을 가리킨다.
-  **CLI 업그레이드 때 갱신한다** — CLI 가 기계가 읽을 모델 목록을 내주지 않아 손으로 유지한다.
-  반대로 새 모델이 설치된 CLI 보다 앞서 나오기도 하므로(codex 0.146.0 은 GPT-6 를 거절했고 claude
-  2.1.278 은 Opus 5.5 를, 2.1.289 는 Haiku 5.5 를 모르는 모델로 표시했다) **새 모델을 넣기 전에 CLI 부터
-  올린다.** 설치된 CLI 가 새 모델을 그대로 돌리면 올리지 않아도 된다(codex 0.160.0 과 GPT-6.1 Sol). 목록 기준:
-  claude 는 CLI 모델 레지스트리의 현재 라인업만(이전 세대 Opus 5·Sonnet 5·Haiku 4.5 제외, Fable 은 아래 가드로
-  제외), codex 는 계정 카탈로그(`~/.codex/models_cache.json`)에서 숨김이 아니고 은퇴 일정이 잡히지 않은 모델.
-- **사용 크레딧 가드(2026-09-30):** Fable 은 요금제·좌석 등급에 따라 플랜 한도 대신 **사용 크레딧**으로
-  청구되고, `-p` 비대화 실행은 대화형 세션의 동의 창 없이 그대로 청구한다. 이를 끄는 플래그·설정은 없다
-  ([model-config](https://code.claude.com/docs/en/model-config)). 정액 구독 안에서만 쓰도록 두 경로를 막는다.
-  ① **카탈로그에서 제외** — Fable(5.2·5.1)이 목록에 없어 `claude-fable-5-2`·`claude-fable-5-1`(과 별칭
-  `fable`·`best`)은 CLI 가 돌기 전에 400 이다. `best` 는 Claude Code 2.1.321 부터 `opus` 와 같은 모델이지만
-  그보다 오래된 CLI 에서는 Fable 을 고른다. 갱신 때도 CLI `/model` 피커가 "Requires usage credits" 로 표시하는 모델은 넣지 않는다.
-  ② **claude 는 모델 명시 필수**(`catalog.go` 의 `modelRequired`, `assist.RequiresModel`) — 빈 모델은 CLI
-  설정의 모델을 따르는데 대화형 `/model` 선택이 사용자 설정에 저장되므로 Fable 이 될 수 있다. `--model` 은
-  설정·`ANTHROPIC_MODEL` 보다 우선하므로 카탈로그 모델을 넘기면 CLI 설정과 무관하게 목록 안에서만 돈다.
-  codex 는 빈 모델(`~/.codex/config.toml` 의 모델)을 그대로 받는다. 조사 리더도 같은 이유로 Fable 을 두지
-  않는다([RESEARCH_WORKBENCH.md](../RESEARCH_WORKBENCH.md#모델과-로그인)).
-- **API:** `GET /api/assist/providers`(이름·설치여부·**모델 목록**: `{id,label,efforts}`, 노브 없는
-  CLI 는 `[]`, **`requiresModel`**: 빈 모델을 받지 않는 제공자 — 지금은 claude 만 true),
-  `POST /api/assist/run`({provider,prompt,model,effort}→{output,meta}, 3분 타임아웃, 미설치→503,
-  카탈로그 밖 model/effort·claude 의 빈 model→400 — `analyze` 도 같은 검증).
-- **UI:** 브랜드행 `✦ Assist` 토글 → 우측 패널. 제공자 버튼 + **모델/effort 드롭다운**(서버 카탈로그로
-  채운다 — 모델을 바꾸면 effort 목록이 그 모델 기준으로 다시 그려지고, 못 받는 effort 는 `(기본)` 으로
-  떨어진다. `requiresModel` 인 claude 는 모델 목록에 `(기본)` 이 없어, 저장값이 목록에 없으면(예전에
-  고른 Fable·`(기본)`) 첫 모델 Opus 5.5 로 떨어진다. effort 를 안 받는 모델은 effort 노브만, 모델이 없는
-  gemini 는 줄 전체를 숨긴다. localStorage 저장) + **디버그 모드 체크박스**(체크해야 대화창=프롬프트/실행/출력 열림) + **최근 사용
-  trace 3개**(`provider · model · effort · 시간 · 비용USD`, localStorage 보존).
-  레이아웃 flex 라 미리보기와 공존, 미설치 제공자 비활성, ⌘/Ctrl+Enter 실행.
-- **대본 import:** 사이드바 하단 드롭존(.md 드래그앤드롭/클릭). `POST /api/assist/analyze` 가 선택 CLI 로
-  대본을 분석해 `{title,id,description}` 추출(`assist.AnalyzeScript` — JSON 추출 프롬프트 + 펜스/prose
-  견디는 파싱). 결과로 **새 초안**을 만들어 제목·ID·설명을 채우고 id→enclosure URL 자동.
-- **인증·비용:** CLI 가 스스로 인증(키체인/로그인). 이 앱은 API 키를 보관하지 않는다.
+- **클라이언트(`internal/llmgateway`):** USAGE.md 의 Go 클라이언트를 그대로 복사했다(게이트웨이 저장소가
+  비공개라 모듈로 가져오지 않는다). 유닉스 소켓(`LLM_GATEWAY_SOCKET`, 없으면
+  `~/.local/state/llm-gateway/gateway.sock`)으로 `GET /v1/models`·`POST /v1/run` 을 보낸다. RetroTech 의
+  로직은 넣지 않는다 — 게이트웨이 쪽 안내가 바뀌면 다시 복사한다.
+- **요청(`assist.go`):** `assist.Choice` 는 `{tier}` 또는 `{provider, model, effort}` 다. `Validate` 는 모양만
+  본다(등급과 모델을 함께 주지 않는다, 둘 중 하나는 있다, effort·provider 는 모델과만). 등급·모델·effort 가
+  이 Mac 에 있는지는 게이트웨이가 정하므로 앱에 모델 이름이 없다. `assist.Run` 은 `app: retrotech` 과
+  `feature`(`run`, `analyze`, `research`), `timeoutSec` 를 붙이고, 앱 쪽 대기는 `timeoutSec` 보다 1분 길게
+  둬서 게이트웨이의 `timeout` 오류가 먼저 오게 한다. 응답의 실제 `provider`·`model`·`effort`·`tier`·
+  `durationMs`·`usage` 가 `Meta`(사용 내역)가 된다. 비용 항목은 없다(구독 한도가 준다).
+- **오류:** `ErrorMessage` 는 게이트웨이의 `message` 와 `hint` 를 "메시지 — 고치는 방법" 으로 잇고,
+  `HTTPStatus` 는 게이트웨이의 HTTP 상태를 그대로 쓴다. 게이트웨이가 꺼져 있으면 503 과
+  "llm-gateway가 실행 중이 아닙니다 (소켓). 터미널에서 llm-gateway check 명령으로 상태를 확인하세요." 다. CLI 를
+  직접 부르는 대체 경로는 없다.
+- **선택지(`catalog.go`):** `GET /api/assist/models` 가 게이트웨이 `GET /v1/models` 를 사이드바용으로 바꾼다.
+  등급마다 이 Mac 에서 시도할 후보(`Opus 5.5 high`, 한도로 건너뛰는 후보는 풀리는 시각), `visible`·`allowed`
+  인 모델(값은 계열 이름 — 새 버전을 따라간다. 같은 계열이 둘이면 뒤의 것은 ID 로 고정), 모델별 effort,
+  제공자 오류(`problems`). Fable 도 게이트웨이가 허용하면 그대로 보인다(2026-11-29 사용자 결정 — 이전의
+  사용 크레딧 가드는 없앴다).
+- **UI:** "모델 선택" 드롭다운의 기본값은 게이트웨이의 기본 등급(일반)이다. 항목은 `최상 · Fable 5.2 max`
+  처럼 등급과 첫 후보이고, 아래 줄에 후보 순서(`Opus 5.5 high → GPT-6.2-Sol high`)를 보여 준다. 끝의
+  **직접 선택**을 고르면 모델(`Claude · Opus 5.5`)과 그 모델의 effort 드롭다운이 열린다(처음에는 high).
+  선택은 localStorage(`editor:assist-tier`·`-model`·`-effort`)에 남고, 목록에 없는 저장값은 기본값으로
+  떨어진다. 게이트웨이가 꺼져 있으면 드롭다운에 "llm-gateway에 연결하지 못했습니다"와 이유가 보이고, 다음
+  실행·분석 때 목록을 다시 받는다. **최근 사용 trace 3개**는 `제공자 · 모델 · effort · 등급 · 시간` 이다.
+  디버그 모드 체크박스(대화창), ⌘/Ctrl+Enter 실행은 그대로다.
+- **대본 import:** 사이드바 하단 드롭존(.md 드래그앤드롭/클릭). `POST /api/assist/analyze` 가 고른 등급이나
+  모델로 대본을 분석해 `{title,id,description,references}` 를 추출(`assist.AnalyzeScript` — JSON 추출 프롬프트 +
+  펜스/prose 견디는 파싱, `timeoutSec` 600). 결과로 **새 초안**을 만들어 채운다.
+- **인증:** 각 CLI 의 로그인은 사용자가 터미널에서 한다. 앱과 게이트웨이는 API 키를 보관하지 않는다.
+- **PATH:** `cmd/app` 의 `injectLoginPath()` 는 이제 wrangler(R2 업로드)를 찾기 위해서만 필요하다.
 
 ## 빌드 / 실행
 

@@ -48,8 +48,9 @@ retrotech/
 │     ├─ store.go          #   에피소드 파일 CRUD·슬러그 검증·atomic write
 │     ├─ drafts.go         #   초안(JSON) 저장·발행(content/drafts → content/episodes)
 │     ├─ editor.go         #   HTTP mux·JSON API·미리보기, //go:embed assets
-│     ├─ assist/           #   AI CLI(Claude/Codex/Gemini) 셸 아웃 — Assist 사이드바 백엔드
+│     ├─ assist/           #   llm-gateway 요청·모델 선택지 — Assist 사이드바·조사 리더의 AI 호출
 │     └─ assets/           #   임베드 폼 SPA(index.html·app.js·app.css)
+│  └─ llmgateway/          # llm-gateway Go 클라이언트(게이트웨이 USAGE.md 의 복사본) + gatewaytest(가짜 게이트웨이)
 ├─ desktop/                # Electron 래퍼(앱 셸). server-bin/node_modules/dist 는 gitignore
 │  ├─ main.js              #   창·폴더 선택·서버 spawn·생명주기
 │  ├─ package.json         #   electron + electron-builder(build:server/start/dist)
@@ -176,17 +177,20 @@ go run ./cmd/build
   사이트 빌드/피드는 `content/episodes` 만 읽어 초안은 비공개; **발행** 시 폼을 `content/episodes/<id>.md`
   로 합성하고 초안을 지운다(발행 날짜 스탬프). `content/drafts/` 는 gitignore. 작성자는 프론트매터에
   없고 빌더에 하드코딩(`builder.showAuthor`).
-- **AI Assist:** `internal/editor/assist` 가 로컬 CLI(Claude/Codex/Gemini)를 비대화 모드로 셸 아웃
-  (`/api/assist/providers`·`/api/assist/run`). `cmd/app` 은 `injectLoginPath()` 로 GUI 의 빈 PATH 를
-  로그인 셸 PATH 로 교체해 CLI 를 찾는다. 우측 Assist 사이드바의 토대 — 구체 기능은 이후 확장.
-  고를 수 있는 **모델과 모델별 effort 는 `assist/catalog.go` 한 곳**에 있고 `/api/assist/providers`
-  가 그대로 내보내므로, 사이드바 드롭다운과 서버 검증이 갈라지지 않는다. 카탈로그는 설치된 CLI 기준의
-  수기 목록이라 CLI 업그레이드 때 함께 갱신한다([episode-editor-app.md](plan/episode-editor-app.md)).
-  사용 크레딧으로 청구될 수 있는 Fable 은 카탈로그에 없고, claude 는 요청마다 카탈로그 모델을 명시해야
-  한다(`requiresModel` — 빈 모델은 400). `--model` 이 CLI 설정보다 우선하므로 claude 실행은 늘 이 목록 안에 있다.
+- **AI Assist:** 모든 AI 호출은 이 Mac 의 **llm-gateway** 를 거친다(2026-11-29). 앱은 Claude·Codex CLI 를
+  직접 실행하지 않는다. `internal/llmgateway` 는 게이트웨이 [USAGE.md](https://github.com/outsideris/llm-gateway/blob/main/docs/USAGE.md)
+  의 Go 클라이언트 복사본이고(게이트웨이 저장소가 비공개라 모듈로 가져오지 않는다), `internal/editor/assist`
+  가 요청(`app: retrotech`, `feature: run|analyze|research`)을 만든다. API 는 `GET /api/assist/models`(게이트웨이
+  `GET /v1/models` 를 사이드바 선택지로 바꾼 것: 등급·후보, `visible`·`allowed` 인 모델과 모델별 effort,
+  제공자 오류), `POST /api/assist/run`(`timeoutSec` 180), `POST /api/assist/analyze`(600). 요청은
+  `{tier}` 또는 `{provider, model(계열), effort}` 이고 앱은 그 모양만 검사한다 — 등급·모델·effort 가 있는지는
+  게이트웨이가 정하고, 게이트웨이의 HTTP 상태·`message`·`hint` 를 그대로 돌려준다. 게이트웨이가 꺼져 있으면
+  503 과 `llm-gateway check` 안내다. 소켓은 `LLM_GATEWAY_SOCKET`, 없으면 `~/.local/state/llm-gateway/gateway.sock`.
+  앱 쪽 대기는 `timeoutSec` 보다 1분 길어 게이트웨이의 `timeout` 오류가 먼저 온다. 사용자가 요청을 끊으면
+  게이트웨이가 CLI 를 멈춘다. `cmd/app` 의 `injectLoginPath()` 는 이제 wrangler 를 찾기 위한 것이다.
 - **오디오 업로드·검증(`audio.go`):** 오디오 fieldset 의 드롭존에 mp3 를 끌어놓으면(또는 클릭 선택)
   size·duration 분석 후 "R2 에 업로드" 버튼이 활성화된다. 업로드는 사이드카가 임시 파일로 스풀한 뒤
-  **wrangler CLI**(`wrangler` 또는 `npx -y wrangler`; assist CLI 처럼 자체 인증 — 앱은 키를 보관하지
+  **wrangler CLI**(`wrangler` 또는 `npx -y wrangler`; 자체 인증 — 앱은 키를 보관하지
   않음)로 `r2 object put retrotech/<ID>.mp3 --remote` 실행 — 버킷 키가 곧
   `retrotech-episodes.outsider.dev/<ID>.mp3` 공개 경로다. wrangler 는 cwd 에 `.wrangler/` 캐시를
   만들므로 `cmd.Dir=os.TempDir()` 로 실행한다. **발행 게이트:** 발행 버튼은 먼저
@@ -215,6 +219,7 @@ go run ./cmd/build
 | **팟캐스트 플랫폼** | `badges.go`, 각 에피소드 `badges:` | Apple/Spotify/YouTube/Google/RSS 구독 링크 |
 | **오디오 호스팅** | 프론트매터 `enclosure.url` | `retrotech-episodes.outsider.dev/*.mp3` (Cloudflare R2 버킷 `retrotech`) |
 | **wrangler CLI** | `internal/editor/audio.go`(에디터 앱 전용) | 에디터의 mp3 → R2 업로드(`r2 object put`). `wrangler login` 자체 인증 |
+| **llm-gateway** | `internal/llmgateway`, `internal/editor/assist`(에디터·조사 리더) | Claude·Codex CLI 실행·모델 목록·로그인·한도·오류 코드. 각 Mac 에 terrarium 으로 설치된 로컬 게이트웨이의 유닉스 소켓 |
 
 ## 배포
 
@@ -234,7 +239,7 @@ go run ./cmd/build
 
 ## 로컬 연구 보고서 리더
 
-`cmd/research`는 공개 사이트 빌드와 독립적으로 보고서 폴더를 연다. `internal/research`가 원문 보존·문단 앵커·질문 상태·HTML/Markdown 파생 출력을 관리하며, `internal/editor/assist/research.go`가 로컬 CLI의 웹 조사와 구조화 출력을 연결한다. 조사에 쓸 모델·effort 목록은 Assist 카탈로그와 별도로 이 파일 한 곳에 두고, HTTP 요청 검증(`assist.ValidateResearch`)과 CLI 인자 생성이 같은 목록을 쓴다. 스킬 규칙은 사용자가 선택한 항목만 백업 후 기록한다. HTTP 경계·실행·저장 구조는 [RESEARCH_WORKBENCH.md](RESEARCH_WORKBENCH.md)에 설명한다.
+`cmd/research`는 공개 사이트 빌드와 독립적으로 보고서 폴더를 연다. `internal/research`가 원문 보존·문단 앵커·질문 상태·HTML/Markdown 파생 출력을 관리하며, `internal/editor/assist/research.go`가 llm-gateway에 웹 검색(`web: search`)과 결과 스키마를 붙인 조사를 요청한다. 모델 메뉴는 에디터와 같은 게이트웨이 목록(`GET /api/models`)이며, 리더는 등급 또는 모델·effort의 모양만 검사한다. 스킬 규칙은 사용자가 선택한 항목만 백업 후 기록한다. HTTP 경계·실행·저장 구조는 [RESEARCH_WORKBENCH.md](RESEARCH_WORKBENCH.md)에 설명한다.
 
 ### 파일 HTML의 로컬 연결
 

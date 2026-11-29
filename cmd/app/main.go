@@ -41,8 +41,7 @@ func main() {
 	}
 
 	// Electron launches us with a bare GUI PATH; adopt the login shell's PATH
-	// so the assist CLIs (claude/codex/gemini) resolve like they do in a
-	// terminal.
+	// so wrangler (the R2 upload) resolves like it does in a terminal.
 	injectLoginPath()
 
 	ed, err := editor.New(editor.Config{RepoDir: repoDir})

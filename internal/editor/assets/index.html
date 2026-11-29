@@ -168,8 +168,9 @@
           <span>✦ Assist</span>
         </div>
         <div class="assist-body">
-          <div id="assist-providers" class="assist-providers" role="group" aria-label="AI 제공자"></div>
-          <div id="assist-tuning" class="assist-tuning">
+          <label class="assist-knob assist-tier">모델 선택 <select id="assist-tier"></select></label>
+          <p id="assist-tier-hint" class="assist-hint" aria-live="polite"></p>
+          <div id="assist-tuning" class="assist-tuning" hidden>
             <label class="assist-knob">모델 <select id="assist-model"></select></label>
             <label class="assist-knob" id="assist-effort-knob">effort <select id="assist-effort"></select></label>
           </div>

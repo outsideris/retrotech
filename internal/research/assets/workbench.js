@@ -6,6 +6,8 @@
   const load = () => { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; } };
   let saved = load(), anchors = [], jobs = [], selected = saved.anchorId || '', parentId = '', active = null;
   let timer, busy = false, additionSignature = '', ruleSignature = '', initialized = false, connected = false, refreshing = false;
+  let catalog = null, loadingModels = false;
+  const canSend = () => connected && !busy && !active && !!catalog;
   const rules = new Map();
   const save = patch => { saved = {...saved, ...patch}; try { localStorage.setItem(key, JSON.stringify(saved)); } catch {} };
   const el = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
@@ -22,17 +24,58 @@
     $('research-connection').textContent = message || (ok ? '연결됨 · 이 사이드바에서 조사할 수 있습니다' : '로컬 연결 프로그램에 연결되지 않았습니다');
     $('research-offline').hidden = ok;
     $('research-connected').hidden = !ok && !initialized;
-    $('research-send').disabled = !ok || busy || !!active;
+    $('research-send').disabled = !canSend();
     $('research-cancel').disabled = !ok;
     $('research-apply-skills').disabled = !ok;
   };
   if (!canConnect) { connection(false, '로컬에 저장된 HTML 파일에서 열어 주세요.'); return; }
   $('research-retry').onclick = () => refresh();
-  // The menus hold the only list: a saved choice they no longer offer keeps the default.
-  const restore = (id, value) => { if ([...$(id).options].some(o => o.value === value)) $(id).value = value; };
-  restore('research-model', saved.model); restore('research-effort', saved.effort);
+  // The llm-gateway's list fills the menus (GET /api/models): a tier by default,
+  // or "직접 선택" for a model and effort. A saved choice they no longer offer
+  // falls back to the default.
+  const DIRECT = 'direct', providerName = p => ({claude:'Claude', codex:'Codex'}[p] || p);
+  const option = (value, text) => { const o = el('option', text); o.value = value; return o; };
+  const restore = (id, value) => { const ok = [...$(id).options].some(o => o.value === value); if (ok) $(id).value = value; return ok; };
+  const modelKey = m => `${m.provider}:${m.model}`;
+  const tierLabel = id => catalog?.tiers.find(t => t.id === id)?.label || id || '';
+  function fillEfforts() {
+    const m = catalog?.models.find(m => modelKey(m) === $('research-model').value), keep = $('research-effort').value || saved.effort;
+    $('research-effort').replaceChildren(...(m?.efforts || []).map(e => option(e, e)));
+    if (!restore('research-effort', keep)) restore('research-effort', 'high');
+    showPick();
+  }
+  function showPick() {
+    const direct = $('research-tier').value === DIRECT, t = catalog?.tiers.find(t => t.id === $('research-tier').value);
+    $('research-model-knob').hidden = !direct;
+    $('research-effort-knob').hidden = !direct || !$('research-effort').options.length;
+    $('research-tier-hint').textContent = !t ? '' : t.candidates.length ? t.candidates.join(' → ') : '이 등급의 모델을 이 Mac에서 쓸 수 없습니다.';
+  }
+  async function loadModels() {
+    if (catalog || loadingModels) return;
+    loadingModels = true;
+    try {
+      catalog = await api('/api/models');
+      $('research-tier').replaceChildren(...catalog.tiers.map(t => option(t.id, `${t.label} · ${t.candidates[0] || '쓸 수 없음'}`)), option(DIRECT, '직접 선택'));
+      $('research-model').replaceChildren(...catalog.models.map(m => option(modelKey(m), `${providerName(m.provider)} · ${m.label}${m.isNew ? ' · 새 모델' : ''}`)));
+      if (!restore('research-tier', saved.tier)) restore('research-tier', catalog.defaultTier);
+      restore('research-model', saved.model);
+      fillEfforts();
+    } catch (e) {
+      catalog = null;
+      $('research-tier').replaceChildren(option('', 'llm-gateway에 연결하지 못했습니다'));
+      $('research-tier-hint').textContent = e.message;
+    } finally { loadingModels = false; $('research-send').disabled = !canSend(); }
+  }
+  function choice() {
+    if ($('research-tier').value !== DIRECT) return {tier: $('research-tier').value};
+    const [provider, model] = $('research-model').value.split(':');
+    return {provider, model, effort: $('research-effort').value};
+  }
+  // What answered (older jobs: what was asked for, or the tier).
+  const pickLabel = j => { const a = j.answered?.model ? j.answered : j.request; return a.model ? [a.model, a.effort].filter(Boolean).join(' / ') : tierLabel(j.request.tier); };
   $('research-question').value = saved.draft || '';
-  $('research-model').onchange = () => save({model: $('research-model').value});
+  $('research-tier').onchange = () => { save({tier: $('research-tier').value}); showPick(); };
+  $('research-model').onchange = () => { save({model: $('research-model').value}); fillEfforts(); };
   $('research-effort').onchange = () => save({effort: $('research-effort').value});
   $('research-question').oninput = () => save({draft: $('research-question').value});
   async function api(path, data) {
@@ -92,7 +135,7 @@
       card.append(el('div',j.request.question,'question'));
       const reply = el('div',null,'answer');
       const label = {running:'조사 중',queued:'대기 중',failed:'조사 실패',cancelled:'취소됨',completed:'본문 저장 완료'}[j.status];
-      reply.append(el('small',`${label} · ${j.request.model} / ${j.request.effort}`));
+      reply.append(el('small',`${label} · ${pickLabel(j)}`));
       reply.append(el('p', j.error || j.result?.answer || j.progress));
       const actions = el('div',null,'message-actions');
       actions.append(button('원래 장면', () => { select(j.request.anchorId,true); if(innerWidth<=1100)openPanel(false); }));
@@ -166,11 +209,10 @@
     catch(e){showError(e.message);}finally{$('research-apply-skills').disabled=false;}
   };
   $('research-form').onsubmit = async event => {
-    event.preventDefault();if(busy||active||!connected)return;
+    event.preventDefault();if(!canSend())return;
     busy=true;$('research-send').disabled=true;showError('');
-    const [provider,model]=$('research-model').value.split(':');
-    try {await api('/api/jobs',{anchorId:selected,question:$('research-question').value,provider,model,effort:$('research-effort').value,parentId});$('research-question').value='';save({draft:''});await refresh();}
-    catch(e){showError(e.message);}finally{busy=false;$('research-send').disabled=!connected||!!active;}
+    try {await api('/api/jobs',{anchorId:selected,question:$('research-question').value,...choice(),parentId});$('research-question').value='';save({draft:''});await refresh();}
+    catch(e){showError(e.message);}finally{busy=false;$('research-send').disabled=!canSend();}
   };
   $('research-cancel').onclick=async()=>{if(!active)return;try{await api('/api/cancel',{id:active.id});$('research-run-status').textContent='조사를 취소하고 있습니다.';}catch(e){showError(e.message);}};
   async function refresh() {
@@ -183,11 +225,11 @@
       if(!initialized){
         const chapters=new Map(anchors.map(a=>[a.chapterId,a.chapterTitle]));
         for(const [id,title]of chapters){const option=el('option',title);option.value=id;$('research-chapter').append(option);}
-        for(const option of $('research-model').options)option.disabled=!data.providers[option.value.split(':')[0]];
         select(anchors.some(a=>a.id===selected)?selected:anchors[0]?.id);
       }
       active=jobs.find(j=>j.status==='running'||j.status==='queued')||null;
-      $('research-send').disabled=busy||!!active;
+      $('research-send').disabled=!canSend();
+      loadModels();
       $('research-cancel').hidden=!active;
       $('research-run-status').textContent=active?active.progress:'결과는 선택한 문단 뒤에 추가됩니다.';
       renderMessages();renderAdditions();renderRules();

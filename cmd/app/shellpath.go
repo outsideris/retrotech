@@ -4,10 +4,11 @@ package main
 //
 // A macOS GUI app launched by Finder/launchd inherits a bare PATH
 // (/usr/bin:/bin:/usr/sbin:/sbin) — it does NOT source the user's shell
-// profile. The assist CLIs (`claude` / `codex` / `gemini`) typically live in
-// ~/.local/bin, Homebrew, an npm global dir, asdf, etc. Without help those
-// binaries are invisible and every assist call fails as "unavailable". So at
-// startup we ask a login shell what PATH it computes and adopt it.
+// profile. The R2 upload's `wrangler` (or `npx`) typically lives in Homebrew,
+// an npm global dir, mise, etc. Without help it is invisible and every upload
+// fails as "not installed". So at startup we ask a login shell what PATH it
+// computes and adopt it. (The AI Assist needs no CLI on PATH: it talks to the
+// llm-gateway socket.)
 //
 // The shell exec is a stubbable var, so this is unit tested without depending
 // on the host's real shell.
@@ -41,7 +42,7 @@ func loginShellPath() string {
 }
 
 // injectLoginPath replaces the process PATH with the login shell's, so
-// exec.LookPath (and thus the assist CLIs) resolve the same binaries the user's
+// exec.LookPath (and thus wrangler) resolves the same binaries the user's
 // terminal does. A no-op when the lookup fails, leaving PATH untouched.
 func injectLoginPath() {
 	if p := loginShellPath(); p != "" {

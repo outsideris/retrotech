@@ -29,17 +29,18 @@ func TestBrowserWorkflow(t *testing.T) {
 		}
 	}
 	os.RemoveAll(filepath.Join(s.Dir, ".research"))
-	app := NewServer(nil, func(ctx context.Context, p string, r Request, d string, progress func(string)) (*Result, error) {
+	app := NewServer(nil, func(ctx context.Context, p string, r Request, progress func(string)) (*Result, Answered, error) {
 		select {
 		case <-time.After(700 * time.Millisecond):
 			res := result()
 			res.Title = "브라우저 검증용 추가 조사"
 			res.Correction = true
-			return res, nil
+			return res, Answered{Provider: "claude", Model: "claude-opus-5-5", Effort: "high"}, nil
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, Answered{}, ctx.Err()
 		}
 	})
+	app.Catalog = fakeCatalog
 	httpServer := httptest.NewServer(app.Handler())
 	defer httpServer.Close()
 	var e error

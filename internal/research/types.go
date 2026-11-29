@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/outsideris/retrotech/internal/editor/assist"
 )
 
 type Source struct {
@@ -42,27 +44,46 @@ type Result struct {
 	Uncertainty string      `json:"uncertainty"`
 	Learning    Learning    `json:"learning"`
 }
+
+// Request is one question as the sidebar sent it. The model is picked the
+// llm-gateway way (assist.Choice): a Tier, or a direct Provider/Model/Effort.
+// Jobs saved before the gateway carry only the direct fields.
 type Request struct {
 	AnchorID string `json:"anchorId"`
 	Question string `json:"question"`
+	Tier     string `json:"tier,omitempty"`
 	Provider string `json:"provider"`
 	Model    string `json:"model"`
 	Effort   string `json:"effort"`
 	ParentID string `json:"parentId"`
 }
+
+func (r Request) choice() assist.Choice {
+	return assist.Choice{Tier: r.Tier, Provider: r.Provider, Model: r.Model, Effort: r.Effort}
+}
+
+// Answered is the model that actually answered, which a tier picks and may
+// change on a usage-limit fallback.
+type Answered struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+	Effort   string `json:"effort,omitempty"`
+}
 type Job struct {
-	ID          string  `json:"id"`
-	Request     Request `json:"request"`
-	ChapterID   string  `json:"chapterId"`
-	CreatedAt   string  `json:"createdAt"`
-	UpdatedAt   string  `json:"updatedAt"`
-	Status      string  `json:"status"`
-	Progress    string  `json:"progress"`
-	Error       string  `json:"error,omitempty"`
-	Result      *Result `json:"result,omitempty"`
-	Hidden      bool    `json:"hidden"`
-	AppliedRule string  `json:"appliedRule,omitempty"`
-	HTML        string  `json:"html,omitempty"`
+	ID        string  `json:"id"`
+	Request   Request `json:"request"`
+	ChapterID string  `json:"chapterId"`
+	CreatedAt string  `json:"createdAt"`
+	UpdatedAt string  `json:"updatedAt"`
+	Status    string  `json:"status"`
+	Progress  string  `json:"progress"`
+	Error     string  `json:"error,omitempty"`
+	Result    *Result `json:"result,omitempty"`
+	// Answered is set once a gateway run succeeds; older jobs lack it.
+	Answered    *Answered `json:"answered,omitempty"`
+	Hidden      bool      `json:"hidden"`
+	AppliedRule string    `json:"appliedRule,omitempty"`
+	HTML        string    `json:"html,omitempty"`
 }
 type Anchor struct {
 	ID           string `json:"id"`
@@ -79,7 +100,28 @@ type State struct {
 	MDHash   string `json:"mdHash"`
 	Jobs     []*Job `json:"jobs"`
 }
-type Runner func(context.Context, string, Request, string, func(string)) (*Result, error)
+
+// Runner runs one investigation: the prompt, the request's model choice, and a
+// progress callback for the sidebar.
+type Runner func(context.Context, string, Request, func(string)) (*Result, Answered, error)
+
+// modelLabel is the "model · effort" a saved addition shows: what answered, or
+// for a job saved before the gateway, what was asked for.
+func (j *Job) modelLabel(sep string) string {
+	if a := j.Answered; a != nil && a.Model != "" {
+		if a.Effort == "" {
+			return a.Model
+		}
+		return a.Model + sep + a.Effort
+	}
+	if j.Request.Model == "" {
+		return j.Request.Tier
+	}
+	if j.Request.Effort == "" {
+		return j.Request.Model
+	}
+	return j.Request.Model + sep + j.Request.Effort
+}
 
 var Schema = `{"type":"object","additionalProperties":false,"required":["title","answer","status","correction","paragraphs","sources","uncertainty","learning"],"properties":{"title":{"type":"string"},"answer":{"type":"string"},"status":{"type":"string","enum":["verified","partial","unresolved"]},"correction":{"type":"boolean"},"paragraphs":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["text","sourceIds"],"properties":{"text":{"type":"string"},"sourceIds":{"type":"array","items":{"type":"string"}}}}},"sources":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","title","author","date","url","locator","supports","kind"],"properties":{"id":{"type":"string"},"title":{"type":"string"},"author":{"type":"string"},"date":{"type":"string"},"url":{"type":"string"},"locator":{"type":"string"},"supports":{"type":"string"},"kind":{"type":"string"}}}},"uncertainty":{"type":"string"},"learning":{"type":"object","additionalProperties":false,"required":["gap","rule"],"properties":{"gap":{"type":"string"},"rule":{"type":"string"}}}}}`
 

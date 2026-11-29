@@ -1,347 +1,164 @@
-// Package assist runs one-shot prompts through the local AI CLIs
-// (Claude / Codex / Gemini), shelling out the same way the
-// blog.outsider.ne.kr editor does. It is the foundation for editor AI
-// features: it reports which CLIs are installed, runs a prompt through one of
-// them with optional model/effort tuning, and returns per-call telemetry
-// (duration, tokens, cost) for the sidebar's usage trace.
-//
-// Each provider is a thin wrapper over its CLI's non-interactive mode. The CLIs
-// authenticate themselves (keychain / login), so this package owns no API keys.
+// Package assist runs RetroTech's AI calls — the editor's Assist prompt, its
+// script analysis, and the research reader — through the llm-gateway on this
+// Mac (internal/llmgateway). The gateway runs the Claude and Codex CLIs and owns
+// the model list, login state, isolation, limits and error codes, so this
+// package never starts a CLI. It builds the requests, turns the gateway's model
+// list into the pickers' choices (catalog.go), and turns gateway errors into
+// messages for people.
 package assist
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
+	"net/http"
 	"strings"
 	"time"
+
+	"github.com/outsideris/retrotech/internal/llmgateway"
 )
 
-// ErrUnavailable means the provider's CLI is not installed. The HTTP layer maps
-// it to 503 so the UI can say "install the CLI".
-var ErrUnavailable = errors.New("provider CLI not installed")
+// App is the name every request carries in the gateway's run log.
+const App = "retrotech"
 
-// Options carry per-call tuning. Empty fields mean "use the CLI default" — the
-// model the CLI is configured for, and no effort flag at all — except that a
-// provider may require a model (see RequiresModel). A non-empty value must
-// name one of the provider's catalog models (see catalog.go) and a level that
-// model accepts; Validate checks all of this before anything runs.
-type Options struct {
-	Model  string
-	Effort string
+// Choice is how a request picks its model. By default it names a gateway tier
+// (frontier/deep/standard/light), which chooses the model and effort and
+// follows new versions. Picking "직접 선택" in the UI instead sends a model —
+// the family from the catalog, so it too follows new versions — with an
+// optional effort, and the provider that model belongs to.
+type Choice struct {
+	Tier     string `json:"tier,omitempty"`
+	Provider string `json:"provider,omitempty"`
+	Model    string `json:"model,omitempty"`
+	Effort   string `json:"effort,omitempty"`
 }
 
-// Meta is the per-call telemetry the Assist trace shows. Fields the CLI doesn't
-// report stay zero and the trace skips them.
+// Validate checks the shape of a choice: a tier alone, or a model with an
+// optional provider and effort. Whether the tier, model and effort exist is the
+// gateway's call (invalid_request / model_unavailable), since its list is the
+// only one.
+func (c Choice) Validate() error {
+	switch {
+	case c.Tier != "" && (c.Model != "" || c.Effort != "" || c.Provider != ""):
+		return errors.New("등급과 모델을 함께 고를 수 없습니다")
+	case c.Tier == "" && c.Model == "":
+		return errors.New("등급이나 모델을 고르세요")
+	}
+	return nil
+}
+
+// Call is one gateway request.
+type Call struct {
+	Feature    string // run log name: "run", "analyze", "research"
+	Choice     Choice
+	Prompt     string
+	Web        string          // "", "read" or "search"
+	Schema     json.RawMessage // structured output; the result is Response.JSON
+	TimeoutSec int             // per candidate; the gateway caps it at 900
+}
+
+// Meta is the per-call telemetry the Assist trace shows: what actually
+// answered, which may differ from what was asked for when a tier fell back.
 type Meta struct {
-	Provider     string  `json:"provider,omitempty"`
-	Model        string  `json:"model,omitempty"`
-	Effort       string  `json:"effort,omitempty"`
-	DurationMs   int     `json:"durationMs,omitempty"`
-	InputTokens  int     `json:"inputTokens,omitempty"`
-	OutputTokens int     `json:"outputTokens,omitempty"`
-	CostUSD      float64 `json:"costUsd,omitempty"`
+	Provider     string `json:"provider,omitempty"`
+	Model        string `json:"model,omitempty"`
+	Effort       string `json:"effort,omitempty"`
+	Tier         string `json:"tier,omitempty"`
+	DurationMs   int64  `json:"durationMs,omitempty"`
+	InputTokens  int    `json:"inputTokens,omitempty"`
+	OutputTokens int    `json:"outputTokens,omitempty"`
 }
 
-// Provider runs a prompt through one local AI CLI.
-type Provider interface {
-	// Name is the stable key the UI selects on ("claude"/"codex"/"gemini").
-	Name() string
-	// Available reports whether the CLI is installed.
-	Available() bool
-	// Models lists the models the sidebar may offer for this CLI, in the
-	// CLI's own picker order; nil for a CLI with no model choice.
-	Models() []Model
-	// Run sends the prompt to the CLI and returns its text response + telemetry.
-	Run(ctx context.Context, prompt string, opts Options) (string, Meta, error)
-}
+// ErrTimeout means the app gave up waiting. The gateway stops a CLI at
+// TimeoutSec and answers with its own "timeout" error first; this backstop only
+// fires if the gateway itself stops answering.
+var ErrTimeout = errors.New("AI 응답이 제한 시간을 넘어 중단되었습니다")
 
-// Providers returns the supported providers in display order.
-func Providers() []Provider {
-	return []Provider{claude{}, codex{}, gemini{}}
-}
+// appGrace is how much longer than TimeoutSec the app waits. The gateway's own
+// timeout error carries a better message, so the app must not hang up first.
+const appGrace = time.Minute
 
-// Find returns the provider registered under name.
-func Find(name string) (Provider, bool) {
-	for _, p := range Providers() {
-		if p.Name() == name {
-			return p, true
-		}
+// Run sends one call to the gateway and returns its answer with the telemetry.
+// Cancelling ctx (the editor's request, the reader's cancel button) makes the
+// gateway stop the CLI.
+func Run(ctx context.Context, gw *llmgateway.Client, c Call) (*llmgateway.Response, Meta, error) {
+	if err := c.Choice.Validate(); err != nil {
+		return nil, Meta{}, err
 	}
-	return nil, false
-}
-
-// resolveBinary finds a provider's CLI: the first of names found on PATH, else
-// the first existing fallback path. A GUI app's PATH may miss the dir a CLI
-// lives in (or the CLI may be named differently — e.g. the Gemini provider runs
-// the `agy` wrapper), so each provider supplies both name aliases and the known
-// install locations. ok is false when nothing resolves.
-func resolveBinary(names, fallbacks []string) (string, bool) {
-	for _, n := range names {
-		if p, err := exec.LookPath(n); err == nil {
-			return p, true
-		}
-	}
-	for _, f := range fallbacks {
-		if info, err := os.Stat(f); err == nil && !info.IsDir() {
-			return f, true
-		}
-	}
-	return "", false
-}
-
-// homePaths joins each rel under the user's home dir (for fallback locations
-// like ~/.local/bin/<cli>). Returns nil if the home dir is unknown.
-func homePaths(rel ...string) []string {
-	h, err := os.UserHomeDir()
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(c.TimeoutSec)*time.Second+appGrace)
+	defer cancel()
+	res, err := gw.Run(ctx, llmgateway.Request{
+		App:        App,
+		Feature:    c.Feature,
+		Provider:   c.Choice.Provider,
+		Tier:       c.Choice.Tier,
+		Model:      c.Choice.Model,
+		Effort:     c.Choice.Effort,
+		Prompt:     c.Prompt,
+		Web:        c.Web,
+		Schema:     c.Schema,
+		TimeoutSec: c.TimeoutSec,
+	})
 	if err != nil {
-		return nil
-	}
-	out := make([]string, len(rel))
-	for i, r := range rel {
-		out[i] = filepath.Join(h, r)
-	}
-	return out
-}
-
-// runErr turns a failed CLI run into a useful error, preferring the CLI's
-// stderr over Go's generic "exit status N".
-func runErr(name string, err error, stderr []byte) error {
-	if errors.Is(err, exec.ErrNotFound) {
-		return fmt.Errorf("%s: %w", name, ErrUnavailable)
-	}
-	if msg := strings.TrimSpace(string(stderr)); msg != "" {
-		return fmt.Errorf("%s: %s", name, msg)
-	}
-	return fmt.Errorf("%s: %v", name, err)
-}
-
-// ---------- Claude ----------
-
-type claude struct{}
-
-func (claude) Name() string { return "claude" }
-func (claude) bin() (string, bool) {
-	return resolveBinary([]string{"claude"}, homePaths(".local/bin/claude"))
-}
-func (c claude) Available() bool { _, ok := c.bin(); return ok }
-func (claude) Models() []Model   { return claudeModels }
-
-func (c claude) Run(ctx context.Context, prompt string, opts Options) (string, Meta, error) {
-	bin, ok := c.bin()
-	if !ok {
-		return "", Meta{}, fmt.Errorf("claude: %w", ErrUnavailable)
-	}
-	if err := validateOptions("claude", claudeModels, opts); err != nil {
-		return "", Meta{}, err
-	}
-	args := []string{"-p", "--output-format=json"}
-	if opts.Model != "" {
-		args = append(args, "--model", opts.Model)
-	}
-	if opts.Effort != "" {
-		args = append(args, "--effort", opts.Effort)
-	}
-	start := time.Now()
-	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Stdin = strings.NewReader(prompt)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	elapsed := int(time.Since(start).Milliseconds())
-	// claude exits non-zero on API errors (e.g. 401) but still prints its JSON
-	// envelope, which carries the real message — prefer it over "exit status 1".
-	if len(bytes.TrimSpace(out)) > 0 {
-		text, meta, perr := parseClaude(out)
-		meta.Model, meta.Effort = opts.Model, opts.Effort
-		if meta.DurationMs == 0 {
-			meta.DurationMs = elapsed
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return nil, Meta{}, fmt.Errorf("%w (%d분)", ErrTimeout, int((time.Duration(c.TimeoutSec)*time.Second + appGrace).Minutes()))
 		}
-		return text, meta, perr
+		return nil, Meta{}, err
 	}
+	meta := Meta{
+		Provider:   res.Provider,
+		Model:      res.Model,
+		Effort:     res.Effort,
+		Tier:       res.Tier,
+		DurationMs: res.DurationMs,
+	}
+	if res.Usage != nil {
+		meta.InputTokens, meta.OutputTokens = res.Usage.InputTokens, res.Usage.OutputTokens
+	}
+	return res, meta, nil
+}
+
+// RunText is Run for a plain-text answer.
+func RunText(ctx context.Context, gw *llmgateway.Client, c Call) (string, Meta, error) {
+	res, meta, err := Run(ctx, gw, c)
 	if err != nil {
-		return "", Meta{}, runErr("claude", err, stderr.Bytes())
+		return "", meta, err
 	}
-	return "", Meta{}, errors.New("claude: empty response")
+	text := strings.TrimSpace(res.Text)
+	if text == "" {
+		return "", meta, errors.New("AI가 빈 응답을 돌려주었습니다")
+	}
+	return text, meta, nil
 }
 
-// parseClaude pulls the response text + telemetry out of `claude -p
-// --output-format=json`'s envelope, falling back to raw stdout if it isn't the
-// expected JSON.
-func parseClaude(stdout []byte) (string, Meta, error) {
-	var env struct {
-		Result       string  `json:"result"`
-		IsError      bool    `json:"is_error"`
-		DurationMs   int     `json:"duration_ms"`
-		TotalCostUSD float64 `json:"total_cost_usd"`
-		Usage        struct {
-			InputTokens  int `json:"input_tokens"`
-			OutputTokens int `json:"output_tokens"`
-		} `json:"usage"`
-	}
-	if json.Unmarshal(bytes.TrimSpace(stdout), &env) == nil && (env.Result != "" || env.IsError) {
-		if env.IsError {
-			return "", Meta{}, fmt.Errorf("claude: %s", strings.TrimSpace(env.Result))
+// ErrorMessage is the sentence to show people for a failed call: the gateway's
+// own Korean message and fix (hint), or how to start a gateway that is off.
+func ErrorMessage(err error) string {
+	var gerr *llmgateway.Error
+	switch {
+	case errors.Is(err, llmgateway.ErrNotRunning):
+		return err.Error() + ". 터미널에서 llm-gateway check 명령으로 상태를 확인하세요."
+	case errors.As(err, &gerr):
+		if gerr.Hint != "" {
+			return gerr.Message + " — " + gerr.Hint
 		}
-		meta := Meta{
-			DurationMs:   env.DurationMs,
-			InputTokens:  env.Usage.InputTokens,
-			OutputTokens: env.Usage.OutputTokens,
-			CostUSD:      env.TotalCostUSD,
-		}
-		return strings.TrimSpace(env.Result), meta, nil
+		return gerr.Message
 	}
-	if s := strings.TrimSpace(string(stdout)); s != "" {
-		return s, Meta{}, nil
-	}
-	return "", Meta{}, errors.New("claude: empty response")
+	return err.Error()
 }
 
-// ---------- Codex ----------
-
-type codex struct{}
-
-func (codex) Name() string { return "codex" }
-func (codex) bin() (string, bool) {
-	return resolveBinary([]string{"codex"}, homePaths(".local/bin/codex", "bin/codex"))
-}
-func (c codex) Available() bool { _, ok := c.bin(); return ok }
-func (codex) Models() []Model   { return codexModels }
-
-func (c codex) Run(ctx context.Context, prompt string, opts Options) (string, Meta, error) {
-	bin, ok := c.bin()
-	if !ok {
-		return "", Meta{}, fmt.Errorf("codex: %w", ErrUnavailable)
+// HTTPStatus is the status the editor answers a failed call with: the
+// gateway's own for its errors, 503 when it is off, 504 when the app timed out.
+func HTTPStatus(err error) int {
+	var gerr *llmgateway.Error
+	switch {
+	case errors.Is(err, llmgateway.ErrNotRunning):
+		return http.StatusServiceUnavailable
+	case errors.Is(err, ErrTimeout):
+		return http.StatusGatewayTimeout
+	case errors.As(err, &gerr) && gerr.Status >= 400:
+		return gerr.Status
 	}
-	if err := validateOptions("codex", codexModels, opts); err != nil {
-		return "", Meta{}, err
-	}
-	// --sandbox read-only: the agent can't write to disk;
-	// --skip-git-repo-check: runs anywhere; --json: machine-readable stream.
-	args := []string{"exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only"}
-	if opts.Model != "" {
-		args = append(args, "--model", opts.Model)
-	}
-	if opts.Effort != "" {
-		// Codex exposes effort only as a config override, not a flag.
-		args = append(args, "-c", fmt.Sprintf(`model_reasoning_effort="%s"`, opts.Effort))
-	}
-	start := time.Now()
-	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Stdin = strings.NewReader(prompt)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	elapsed := int(time.Since(start).Milliseconds())
-	// Codex reports errors as JSONL "error" events on stdout, so parse the
-	// stream when there is one; only a truly empty stream is a process failure.
-	if len(bytes.TrimSpace(out)) > 0 {
-		text, meta, perr := parseCodex(out)
-		meta.Model, meta.Effort, meta.DurationMs = opts.Model, opts.Effort, elapsed
-		return text, meta, perr
-	}
-	if err != nil {
-		return "", Meta{}, runErr("codex", err, stderr.Bytes())
-	}
-	return "", Meta{}, errors.New("codex: empty response")
-}
-
-// parseCodex consumes codex's JSONL stream and returns the concatenated
-// agent-message text + token usage. An "error" event becomes the error. Codex
-// doesn't echo a duration or cost in the stream, so the caller fills the
-// wall-clock duration.
-func parseCodex(stdout []byte) (string, Meta, error) {
-	sc := bufio.NewScanner(bytes.NewReader(stdout))
-	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024) // long agent messages
-	var msg strings.Builder
-	var meta Meta
-	for sc.Scan() {
-		line := bytes.TrimSpace(sc.Bytes())
-		if len(line) == 0 {
-			continue
-		}
-		var ev struct {
-			Type    string `json:"type"`
-			Message string `json:"message"`
-			Item    *struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
-			} `json:"item"`
-			Usage *struct {
-				InputTokens  int `json:"input_tokens"`
-				OutputTokens int `json:"output_tokens"`
-			} `json:"usage"`
-		}
-		if json.Unmarshal(line, &ev) != nil {
-			continue // tolerate the occasional non-JSON warning line
-		}
-		switch ev.Type {
-		case "error":
-			detail := strings.TrimSpace(ev.Message)
-			if detail == "" {
-				detail = "codex reported an error"
-			}
-			return "", Meta{}, fmt.Errorf("codex: %s", detail)
-		case "item.completed":
-			if ev.Item != nil && ev.Item.Type == "agent_message" {
-				msg.WriteString(ev.Item.Text)
-			}
-		case "turn.completed":
-			if ev.Usage != nil {
-				meta.InputTokens, meta.OutputTokens = ev.Usage.InputTokens, ev.Usage.OutputTokens
-			}
-		}
-	}
-	if err := sc.Err(); err != nil {
-		return "", Meta{}, fmt.Errorf("codex: scan stdout: %w", err)
-	}
-	if out := strings.TrimSpace(msg.String()); out != "" {
-		return out, meta, nil
-	}
-	return "", Meta{}, errors.New("codex: empty response")
-}
-
-// ---------- Gemini ----------
-
-type gemini struct{}
-
-func (gemini) Name() string { return "gemini" }
-func (gemini) bin() (string, bool) {
-	// The blog's Gemini provider runs `agy` (the antigravity CLI); accept the
-	// `gemini` name too, with the standard ~/.local/bin installs as fallback.
-	return resolveBinary([]string{"gemini", "agy"}, homePaths(".local/bin/agy", ".local/bin/gemini"))
-}
-func (g gemini) Available() bool { _, ok := g.bin(); return ok }
-func (gemini) Models() []Model   { return nil }
-
-func (g gemini) Run(ctx context.Context, prompt string, opts Options) (string, Meta, error) {
-	bin, ok := g.bin()
-	if !ok {
-		return "", Meta{}, fmt.Errorf("gemini: %w", ErrUnavailable)
-	}
-	// The agy/gemini CLI exposes no model/effort flags. Its catalog is empty,
-	// so validateOptions refuses any model or effort rather than accepting
-	// tuning this CLI would quietly drop.
-	if err := validateOptions("gemini", nil, opts); err != nil {
-		return "", Meta{}, err
-	}
-	start := time.Now()
-	cmd := exec.CommandContext(ctx, bin, "-p", prompt)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	elapsed := int(time.Since(start).Milliseconds())
-	if s := strings.TrimSpace(string(out)); s != "" {
-		return s, Meta{DurationMs: elapsed}, nil
-	}
-	if err != nil {
-		return "", Meta{}, runErr("gemini", err, stderr.Bytes())
-	}
-	return "", Meta{}, errors.New("gemini: empty response")
+	return http.StatusBadGateway
 }

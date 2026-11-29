@@ -2,10 +2,7 @@ package editor
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,14 +10,23 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/outsideris/retrotech/internal/editor/assist"
+	"github.com/outsideris/retrotech/internal/llmgateway"
+	"github.com/outsideris/retrotech/internal/llmgateway/gatewaytest"
 )
 
 // newTestServer starts the editor over a temp repo seeded with the directories
 // the editor needs (content/episodes for storage, public/ for preview assets).
+// Its gateway socket is one nothing listens on, so no test can reach the real
+// llm-gateway and spend subscription usage.
 func newTestServer(t *testing.T) (*httptest.Server, string) {
+	t.Helper()
+	return newTestServerWith(t, gatewaytest.Off(t))
+}
+
+// newTestServerWith is newTestServer with Assist calls going to socket.
+func newTestServerWith(t *testing.T, socket string) (*httptest.Server, string) {
 	t.Helper()
 	repo := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(repo, "content", "episodes"), 0755); err != nil {
@@ -33,7 +39,7 @@ func newTestServer(t *testing.T) (*httptest.Server, string) {
 		t.Fatal(err)
 	}
 
-	ed, err := New(Config{RepoDir: repo})
+	ed, err := New(Config{RepoDir: repo, GatewaySocket: socket})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -384,40 +390,10 @@ func TestDraftPublishWithoutIDIsRejected(t *testing.T) {
 	mustStatus(t, resp, http.StatusOK)
 }
 
-// TestWriteAssistError: a CLI killed by the timeout must surface as a clear
-// 504 message, not exec's raw "signal: killed"; other failures keep their
-// existing status mapping.
-func TestWriteAssistError(t *testing.T) {
-	deadline, cancel := context.WithTimeout(context.Background(), time.Nanosecond)
-	defer cancel()
-	<-deadline.Done() // ensure the deadline has fired
-
-	rec := httptest.NewRecorder()
-	writeAssistError(rec, deadline, errors.New("claude: signal: killed"), 10*time.Minute)
-	if rec.Code != http.StatusGatewayTimeout {
-		t.Errorf("timeout status = %d, want 504", rec.Code)
-	}
-	if body := rec.Body.String(); !strings.Contains(body, "제한 시간(10분)") || strings.Contains(body, "signal: killed") {
-		t.Errorf("timeout body = %s", body)
-	}
-
-	rec = httptest.NewRecorder()
-	writeAssistError(rec, context.Background(), fmt.Errorf("claude: %w", assist.ErrUnavailable), time.Minute)
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Errorf("unavailable status = %d, want 503", rec.Code)
-	}
-
-	rec = httptest.NewRecorder()
-	writeAssistError(rec, context.Background(), errors.New("boom"), time.Minute)
-	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "boom") {
-		t.Errorf("generic: status %d body %s", rec.Code, rec.Body.String())
-	}
-}
-
-// app.js hides the effort knob through this id when the chosen model takes no
-// level. Renaming it in one file and not the other throws at load and leaves
-// the sidebar dead, which no Go test would otherwise notice.
-func TestAssistEffortKnobIdIsWiredUp(t *testing.T) {
+// app.js shows the effort knob and the tier picker through these ids.
+// Renaming one in one file and not the other throws at load and leaves the
+// sidebar dead, which no Go test would otherwise notice.
+func TestAssistPickerIdsAreWiredUp(t *testing.T) {
 	html, err := assetsFS.ReadFile("assets/index.html")
 	if err != nil {
 		t.Fatal(err)
@@ -426,158 +402,140 @@ func TestAssistEffortKnobIdIsWiredUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(html), `id="assist-effort-knob"`) {
-		t.Error("index.html lost the effort knob id app.js looks up")
+	for _, id := range []string{"assist-tier", "assist-tier-hint", "assist-tuning", "assist-model", "assist-effort", "assist-effort-knob"} {
+		if !strings.Contains(string(html), `id="`+id+`"`) {
+			t.Errorf("index.html lost #%s", id)
+		}
+		if !strings.Contains(string(js), `$("`+id+`")`) {
+			t.Errorf("app.js no longer looks up #%s", id)
+		}
 	}
-	if !strings.Contains(string(js), `$("assist-effort-knob")`) {
-		t.Error("app.js no longer looks up the effort knob id")
-	}
-}
-
-// app.js leaves "(기본)" out of the model list of a provider whose payload says
-// requiresModel. Renaming the field on one side only would put "(기본)" back in
-// claude's list, as a choice the server then refuses on every run.
-func TestAssistRequiresModelFieldIsWiredUp(t *testing.T) {
-	js, err := assetsFS.ReadFile("assets/app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(js), "p.requiresModel") {
-		t.Error("app.js no longer reads requiresModel from the providers payload")
+	if strings.Contains(string(js), "assist-providers") || strings.Contains(string(html), "assist-providers") {
+		t.Error("the provider buttons are back; the gateway picks the provider for a tier")
 	}
 }
 
-// The sidebar fills its model/effort dropdowns from this payload, so it must
-// carry each CLI's models, the levels each model takes, and whether a run may
-// leave the model to the CLI.
-func TestAssistProvidersEndpoint(t *testing.T) {
-	srv, _ := newTestServer(t)
-	resp, body := do(t, srv, "GET", "/_write/api/assist/providers", nil)
+// The sidebar's pickers come from the gateway's list on every load.
+func TestAssistModelsEndpoint(t *testing.T) {
+	gw := gatewaytest.New(t)
+	srv, _ := newTestServerWith(t, gw.Socket)
+	resp, body := do(t, srv, "GET", "/_write/api/assist/models", nil)
 	mustStatus(t, resp, http.StatusOK)
-	var list []struct {
-		Name          string `json:"name"`
-		Available     bool   `json:"available"`
-		RequiresModel bool   `json:"requiresModel"`
-		Models        []struct {
-			ID      string   `json:"id"`
-			Label   string   `json:"label"`
-			Efforts []string `json:"efforts"`
-		} `json:"models"`
-	}
-	if err := json.Unmarshal(body, &list); err != nil {
+	var cat assist.Catalog
+	if err := json.Unmarshal(body, &cat); err != nil {
 		t.Fatal(err)
 	}
-	byName := map[string]int{}
-	for i, p := range list {
-		byName[p.Name] = i
+	if cat.DefaultTier != "standard" || len(cat.Tiers) != 4 || len(cat.Models) == 0 {
+		t.Fatalf("catalog = %s", body)
 	}
-	for _, n := range []string{"claude", "codex", "gemini"} {
-		if _, ok := byName[n]; !ok {
-			t.Fatalf("providers missing %q: %s", n, body)
-		}
-	}
-	for _, n := range []string{"claude", "codex"} {
-		models := list[byName[n]].Models
-		if len(models) == 0 {
-			t.Fatalf("%s offers no models: %s", n, body)
-		}
-		for _, m := range models {
-			if m.ID == "" || m.Label == "" {
-				t.Errorf("%s model needs an id and a label: %+v", n, m)
-			}
-		}
-		// The response must state each model's levels; at least one model has some.
-		levelled := false
-		for _, m := range models {
-			levelled = levelled || len(m.Efforts) > 0
-		}
-		if !levelled {
-			t.Errorf("%s reports no effort levels at all: %s", n, body)
-		}
-	}
-	// A CLI with no knobs serializes as an empty list, never null — the UI
-	// hides its tuning row on length, not on a missing field.
-	if models := list[byName["gemini"]].Models; models == nil || len(models) != 0 {
-		t.Errorf("gemini models = %v, want []", models)
-	}
-	if !strings.Contains(string(body), `"models":[]`) {
-		t.Errorf("gemini's models should serialize as []: %s", body)
-	}
-	// Only claude drops the CLI's own model: its settings could name Fable.
-	for n, want := range map[string]bool{"claude": true, "codex": false, "gemini": false} {
-		if got := list[byName[n]].RequiresModel; got != want {
-			t.Errorf("%s requiresModel = %v, want %v: %s", n, got, want, body)
-		}
+	if cat.Models[0].Provider != "claude" || cat.Models[0].Model != "opus" || len(cat.Models[0].Efforts) == 0 {
+		t.Errorf("first model = %+v", cat.Models[0])
 	}
 }
 
-// stubAssistCLIs puts fake claude/codex/gemini executables on PATH and returns
-// a check that fails if any of them ran. Validation tests must reject before
-// exec: without this, a regression would quietly spend real CLI quota instead
-// of failing. The marker is written with a shell redirection because PATH no
-// longer resolves external commands like touch.
-func stubAssistCLIs(t *testing.T) func() {
-	t.Helper()
-	binDir, ran := t.TempDir(), filepath.Join(t.TempDir(), "ran")
-	for _, name := range []string{"claude", "codex", "gemini"} {
-		script := "#!/bin/sh\n: > " + ran + "\nprintf 'unexpected run'\n"
-		if err := os.WriteFile(filepath.Join(binDir, name), []byte(script), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Setenv("PATH", binDir)
-	return func() {
-		t.Helper()
-		if _, err := os.Stat(ran); err == nil {
-			t.Error("an AI CLI was executed; these requests must be rejected first")
-		}
-	}
-}
-
-func TestAssistRunValidation(t *testing.T) {
+// With the gateway off, every Assist call says so and how to check it, as a
+// 503 the sidebar shows — there is no CLI to fall back to.
+func TestAssistWithTheGatewayOff(t *testing.T) {
 	srv, _ := newTestServer(t)
-	noCLIRan := stubAssistCLIs(t)
-	defer noCLIRan()
-	// Unknown provider and empty prompt are rejected before any CLI runs.
-	resp, _ := do(t, srv, "POST", "/_write/api/assist/run", map[string]string{"provider": "nope", "prompt": "hi"})
-	mustStatus(t, resp, http.StatusBadRequest)
-	resp, _ = do(t, srv, "POST", "/_write/api/assist/run", map[string]string{"provider": "claude", "model": "claude-opus-5-5", "prompt": "   "})
-	mustStatus(t, resp, http.StatusBadRequest)
-	// A model or effort outside the catalog, or no model where the provider
-	// requires one, is a request error here, not a CLI failure — the answer is
-	// the same whether or not that CLI is installed.
-	for _, body := range []map[string]string{
-		{"provider": "claude", "prompt": "hi"}, // the CLI's own model could be Fable
-		{"provider": "claude", "prompt": "hi", "model": "claude-fable-5-1"},
-		{"provider": "claude", "prompt": "hi", "model": "claude-fable-5-2"},
-		{"provider": "claude", "prompt": "hi", "model": "opus"},
-		{"provider": "claude", "prompt": "hi", "model": "claude-opus-5-5", "effort": "ultra"},
-		{"provider": "codex", "prompt": "hi", "model": "gpt-5-codex"},
-		{"provider": "codex", "prompt": "hi", "model": "gpt-6-luna", "effort": "ultra"},
+	for _, c := range []struct {
+		method, path string
+		body         any
+	}{
+		{"GET", "/_write/api/assist/models", nil},
+		{"POST", "/_write/api/assist/run", map[string]string{"tier": "standard", "prompt": "hi"}},
+		{"POST", "/_write/api/assist/analyze", map[string]string{"tier": "deep", "script": "# Title"}},
 	} {
-		resp, _ := do(t, srv, "POST", "/_write/api/assist/run", body)
-		mustStatus(t, resp, http.StatusBadRequest)
+		resp, body := do(t, srv, c.method, c.path, c.body)
+		mustStatus(t, resp, http.StatusServiceUnavailable)
+		if !strings.Contains(string(body), "llm-gateway가 실행 중이 아닙니다") || !strings.Contains(string(body), "llm-gateway check") {
+			t.Errorf("%s: body = %s", c.path, body)
+		}
 	}
 }
 
-func TestAssistAnalyzeValidation(t *testing.T) {
-	srv, _ := newTestServer(t)
-	noCLIRan := stubAssistCLIs(t)
-	defer noCLIRan()
-	// Empty script and unknown provider are rejected before any CLI runs.
-	resp, _ := do(t, srv, "POST", "/_write/api/assist/analyze", map[string]string{"provider": "claude", "model": "claude-opus-5-5", "script": "   "})
+func TestAssistRunForwardsTheChoice(t *testing.T) {
+	gw := gatewaytest.New(t)
+	srv, _ := newTestServerWith(t, gw.Socket)
+	resp, body := do(t, srv, "POST", "/_write/api/assist/run", map[string]string{"tier": "standard", "prompt": " hi "})
+	mustStatus(t, resp, http.StatusOK)
+	var out struct {
+		Output string      `json:"output"`
+		Meta   assist.Meta `json:"meta"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Output != "OK" || out.Meta.Model != "claude-opus-5-5" || out.Meta.Tier != "standard" || out.Meta.DurationMs != 1200 {
+		t.Errorf("response = %s", body)
+	}
+	resp, _ = do(t, srv, "POST", "/_write/api/assist/run", map[string]string{"provider": "claude", "model": "fable", "effort": "max", "prompt": "hi"})
+	mustStatus(t, resp, http.StatusOK)
+	reqs := gw.Requests()
+	if len(reqs) != 2 {
+		t.Fatalf("requests = %+v", reqs)
+	}
+	if r := reqs[0]; r.App != "retrotech" || r.Feature != "run" || r.Tier != "standard" || r.Prompt != "hi" || r.TimeoutSec != 180 {
+		t.Errorf("tier request = %+v", r)
+	}
+	// Fable is offered like any model the gateway allows (2026-11-29 decision).
+	if r := reqs[1]; r.Provider != "claude" || r.Model != "fable" || r.Effort != "max" || r.Tier != "" {
+		t.Errorf("direct request = %+v", r)
+	}
+}
+
+// The gateway's error reaches the sidebar with its status, message and fix.
+func TestAssistRunPassesOnGatewayErrors(t *testing.T) {
+	gw := gatewaytest.New(t)
+	gw.Reply = func(llmgateway.Request) (int, string) {
+		return 400, `{"ok":false,"error":{"code":"model_unavailable","message":"이 Mac에 없는 모델입니다: opus-9","hint":"모델 목록을 다시 받아 고르세요."}}`
+	}
+	srv, _ := newTestServerWith(t, gw.Socket)
+	resp, body := do(t, srv, "POST", "/_write/api/assist/run", map[string]string{"model": "opus-9", "prompt": "hi"})
 	mustStatus(t, resp, http.StatusBadRequest)
-	resp, _ = do(t, srv, "POST", "/_write/api/assist/analyze", map[string]string{"provider": "nope", "script": "# Title"})
-	mustStatus(t, resp, http.StatusBadRequest)
-	// So are the options the catalog refuses — a long analysis is the run
-	// where an unasked Fable bill would hurt most.
-	for _, body := range []map[string]string{
-		{"provider": "codex", "script": "# Title", "model": "gpt-5-codex"},
-		{"provider": "claude", "script": "# Title"},
-		{"provider": "claude", "script": "# Title", "model": "claude-fable-5-1"},
-		{"provider": "claude", "script": "# Title", "model": "claude-fable-5-2"},
+	if !strings.Contains(string(body), "이 Mac에 없는 모델입니다: opus-9 — 모델 목록을 다시 받아 고르세요.") {
+		t.Errorf("body = %s", body)
+	}
+}
+
+// A malformed request is refused here and never reaches the gateway, where it
+// would only fail after spending a slot.
+func TestAssistRequestValidation(t *testing.T) {
+	gw := gatewaytest.New(t)
+	srv, _ := newTestServerWith(t, gw.Socket)
+	for _, c := range []struct {
+		path string
+		body map[string]string
+	}{
+		{"/_write/api/assist/run", map[string]string{"tier": "standard", "prompt": "   "}},
+		{"/_write/api/assist/run", map[string]string{"prompt": "hi"}},
+		{"/_write/api/assist/run", map[string]string{"tier": "deep", "model": "opus", "prompt": "hi"}},
+		{"/_write/api/assist/run", map[string]string{"tier": "deep", "effort": "max", "prompt": "hi"}},
+		{"/_write/api/assist/analyze", map[string]string{"tier": "deep", "script": "   "}},
+		{"/_write/api/assist/analyze", map[string]string{"script": "# Title"}},
+		{"/_write/api/assist/analyze", map[string]string{"tier": "deep", "provider": "claude", "script": "# Title"}},
 	} {
-		resp, _ := do(t, srv, "POST", "/_write/api/assist/analyze", body)
-		mustStatus(t, resp, http.StatusBadRequest)
+		resp, body := do(t, srv, "POST", c.path, c.body)
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s %v: status %d %s", c.path, c.body, resp.StatusCode, body)
+		}
+	}
+	if n := len(gw.Requests()); n != 0 {
+		t.Errorf("gateway received %d malformed requests", n)
+	}
+}
+
+func TestAssistAnalyzeForwardsTheChoice(t *testing.T) {
+	gw := gatewaytest.New(t)
+	gw.Reply = func(llmgateway.Request) (int, string) {
+		return 200, `{"ok":true,"provider":"codex","model":"gpt-6.2-sol","effort":"xhigh","tier":"deep","text":"{\"title\":\"2i. Subversion\",\"id\":\"2i\",\"description\":\"요약.\"}"}`
+	}
+	srv, _ := newTestServerWith(t, gw.Socket)
+	resp, body := do(t, srv, "POST", "/_write/api/assist/analyze", map[string]string{"tier": "deep", "script": "# 2i. Subversion"})
+	mustStatus(t, resp, http.StatusOK)
+	if !strings.Contains(string(body), `"id":"2i"`) || !strings.Contains(string(body), `"model":"gpt-6.2-sol"`) {
+		t.Errorf("body = %s", body)
+	}
+	if r := gw.Requests()[0]; r.Feature != "analyze" || r.Tier != "deep" || r.TimeoutSec != 600 {
+		t.Errorf("request = %+v", r)
 	}
 }

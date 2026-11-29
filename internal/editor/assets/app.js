@@ -32,7 +32,8 @@ const els = {
   refTemplate: $("ref-template"),
   preview: $("preview-panel"),
   frame: $("preview-frame"),
-  assistProviders: $("assist-providers"),
+  assistTier: $("assist-tier"),
+  assistTierHint: $("assist-tier-hint"),
   assistTuning: $("assist-tuning"),
   assistModel: $("assist-model"),
   assistEffort: $("assist-effort"),
@@ -781,22 +782,18 @@ els.id.addEventListener("input", () => {
 // Editing the music field recomposes description2 + the body's ## 배경음악.
 $("f-music").addEventListener("input", recomposeBody);
 
-// ---------- Assist (AI CLI sidebar) ----------
+// ---------- Assist (llm-gateway sidebar) ----------
 
-const PROVIDER_LABELS = { claude: "Claude", codex: "Codex", gemini: "Gemini" };
+const PROVIDER_LABELS = { claude: "Claude", codex: "Codex" };
 
-// provider -> [{id, label, efforts}], filled from GET /assist/providers. The
-// CLIs' model and effort vocabulary lives in the Go catalog the server
-// validates against, so the sidebar can't offer something the server refuses.
-// A model with no efforts takes no effort flag at all; a provider with no
-// models (gemini) has no knobs to show.
-const assistModels = new Map();
+// The model picker's "직접 선택" entry; every other entry is a gateway tier.
+const DIRECT = "direct";
 
-// Providers whose every run must name a catalog model (requiresModel): their
-// model dropdown has no "(기본)". For claude, "(기본)" would run whatever
-// model the CLI's settings name — possibly Fable, which can bill usage
-// credits without asking in a non-interactive run.
-const modelRequired = new Set();
+// The gateway's tiers and models, from GET /assist/models: {defaultTier,
+// tiers: [{id, label, candidates}], models: [{provider, model, label,
+// efforts, isNew}], problems}. The gateway owns this list, so nothing here
+// names a model or an effort level.
+let assistCatalog = null;
 
 const ASSIST_TRACE_KEY = "editor:assist-traces";
 
@@ -813,106 +810,94 @@ function lsSet(key, value) {
   } catch {}
 }
 
-async function loadAssistProviders() {
-  els.assistProviders.replaceChildren();
-  let list;
-  try {
-    list = (await apiJSON("GET", "/assist/providers")) || [];
-  } catch (err) {
-    setAssistStatus(err.message, "err");
-    return;
-  }
-  assistModels.clear();
-  modelRequired.clear();
-  for (const p of list) {
-    assistModels.set(p.name, p.models || []);
-    if (p.requiresModel) modelRequired.add(p.name);
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "assist-provider";
-    btn.dataset.provider = p.name;
-    btn.textContent = PROVIDER_LABELS[p.name] || p.name;
-    btn.disabled = !p.available;
-    if (!p.available) btn.title = `${PROVIDER_LABELS[p.name] || p.name} CLI 가 설치되어 있지 않습니다`;
-    btn.addEventListener("click", () => selectAssistProvider(p.name));
-    els.assistProviders.appendChild(btn);
-  }
-  const saved = lsGet("editor:assist-provider");
-  const first = list.find((p) => p.name === saved && p.available) || list.find((p) => p.available);
-  if (first) {
-    selectAssistProvider(first.name);
-    setAssistStatus("");
-  } else {
-    setAssistStatus("설치된 AI CLI 가 없습니다.", "err");
-  }
+const modelKey = (m) => `${m.provider}:${m.model}`;
+
+async function loadAssistModels() {
   renderTraces();
-}
-
-function selectAssistProvider(name) {
-  state.assistProvider = name;
-  lsSet("editor:assist-provider", name);
-  for (const b of els.assistProviders.children) {
-    b.classList.toggle("selected", b.dataset.provider === name);
+  try {
+    assistCatalog = await apiJSON("GET", "/assist/models");
+  } catch (err) {
+    assistCatalog = null;
+    fillSelect(els.assistTier, [{ value: "", label: "llm-gateway에 연결하지 못했습니다" }], "");
+    els.assistTuning.hidden = true;
+    setAssistHint(err.message, "err");
+    return false;
   }
-  renderTuning(name);
-}
-
-// renderTuning fills the model dropdown for a provider, restoring the saved
-// choice, and hides the row for a provider with no knobs (gemini). The effort
-// dropdown depends on the chosen model, so it is rendered separately.
-function renderTuning(provider) {
-  const models = assistModels.get(provider) || [];
-  els.assistTuning.hidden = models.length === 0;
+  const { tiers, models, defaultTier } = assistCatalog;
+  const tierOptions = tiers.map((t) => ({ value: t.id, label: `${t.label} · ${t.candidates[0] || "쓸 수 없음"}` }));
+  tierOptions.push({ value: DIRECT, label: "직접 선택" });
+  if (!fillSelect(els.assistTier, tierOptions, lsGet("editor:assist-tier"))) {
+    fillSelect(els.assistTier, tierOptions, defaultTier);
+  }
   fillSelect(
     els.assistModel,
-    models.map((m) => ({ value: m.id, label: m.label })),
-    lsGet(`editor:assist-model:${provider}`),
-    !modelRequired.has(provider),
+    models.map((m) => ({
+      value: modelKey(m),
+      label: `${PROVIDER_LABELS[m.provider] || m.provider} · ${m.label}${m.isNew ? " · 새 모델" : ""}`,
+    })),
+    lsGet("editor:assist-model"),
   );
-  renderEfforts(provider);
+  renderEfforts();
+  return true;
 }
 
-// renderEfforts lists the levels the selected model accepts. Models differ
-// (Luna stops at max, Sol goes to ultra) and one may take no level at all,
-// so the knob is hidden rather than offering one the CLI would refuse. On the
-// "(기본)" model — whatever the CLI itself is configured for — every level any
-// of the provider's models accepts is offered.
-function renderEfforts(provider) {
-  const models = assistModels.get(provider) || [];
-  const chosen = models.find((m) => m.id === els.assistModel.value);
-  const efforts = chosen ? chosen.efforts || [] : unionEfforts(models);
-  els.assistEffortKnob.hidden = efforts.length === 0;
-  fillSelect(
-    els.assistEffort,
-    efforts.map((e) => ({ value: e, label: e })),
-    lsGet(`editor:assist-effort:${provider}`),
-  );
+// ensureAssistModels retries the list before a run when it failed to load, so
+// a gateway started after the editor works without reloading the window.
+async function ensureAssistModels() {
+  return assistCatalog !== null || (await loadAssistModels());
 }
 
-function unionEfforts(models) {
-  const all = [];
-  for (const m of models) {
-    for (const e of m.efforts || []) if (!all.includes(e)) all.push(e);
+// renderEfforts lists the levels the chosen model accepts (they differ: Luna
+// stops at max, Sol goes to ultra), keeping the saved level when the model
+// takes it and otherwise preferring high, the gateway's default.
+function renderEfforts() {
+  const chosen = (assistCatalog?.models || []).find((m) => modelKey(m) === els.assistModel.value);
+  const options = (chosen?.efforts || []).map((e) => ({ value: e, label: e }));
+  if (!fillSelect(els.assistEffort, options, lsGet("editor:assist-effort"))) {
+    fillSelect(els.assistEffort, options, "high");
   }
-  return all;
+  showAssistPick();
 }
 
-// fillSelect renders options after a leading "(기본)" = let the CLI decide
-// (left out when withDefault is false), and restores saved only if it is
-// still on offer — a model dropped from the catalog, or an effort the newly
-// chosen model can't take, falls back to the first entry: "(기본)", or the
-// first option where there is no "(기본)".
-function fillSelect(select, options, saved, withDefault = true) {
-  const entries = withDefault ? [{ value: "", label: "(기본)" }, ...options] : options;
+// showAssistPick shows the model/effort row only for "직접 선택", and under the
+// picker the models a tier tries on this Mac, in fallback order.
+function showAssistPick() {
+  els.assistTuning.hidden = els.assistTier.value !== DIRECT;
+  els.assistEffortKnob.hidden = els.assistEffort.options.length === 0;
+  const tier = (assistCatalog?.tiers || []).find((t) => t.id === els.assistTier.value);
+  const lines = [];
+  if (tier) lines.push(tier.candidates.length ? tier.candidates.join(" → ") : "이 등급의 모델을 이 Mac에서 쓸 수 없습니다.");
+  for (const p of assistCatalog?.problems || []) lines.push(p);
+  setAssistHint(lines.join(" · "));
+}
+
+function setAssistHint(message, kind) {
+  els.assistTierHint.textContent = message || "";
+  els.assistTierHint.className = "assist-hint" + (kind ? " " + kind : "");
+}
+
+// assistChoice is the request's model pick: the tier, or the chosen model and
+// effort with the provider it belongs to.
+function assistChoice() {
+  if (els.assistTier.value !== DIRECT) return { tier: els.assistTier.value };
+  const [provider, model] = els.assistModel.value.split(":");
+  return { provider, model, effort: els.assistEffort.value };
+}
+
+// fillSelect renders options and selects saved if it is on offer, else the
+// first entry. It reports whether saved was found.
+function fillSelect(select, options, saved) {
   select.replaceChildren();
-  for (const { value, label } of entries) {
+  for (const { value, label } of options) {
     const opt = document.createElement("option");
     opt.value = value;
     opt.textContent = label;
     select.appendChild(opt);
   }
-  if (entries.some((o) => o.value === saved)) select.value = saved;
+  const found = options.some((o) => o.value === saved);
+  if (found) select.value = saved;
   else select.selectedIndex = 0;
+  return found;
 }
 
 function setAssistStatus(message, kind) {
@@ -922,10 +907,6 @@ function setAssistStatus(message, kind) {
 
 async function runAssist() {
   const prompt = els.assistPrompt.value.trim();
-  if (!state.assistProvider) {
-    setAssistStatus("제공자를 선택하세요.", "err");
-    return;
-  }
   if (!prompt) {
     setAssistStatus("프롬프트를 입력하세요.", "err");
     els.assistPrompt.focus();
@@ -935,12 +916,11 @@ async function runAssist() {
   els.assistOutput.textContent = "";
   els.assistRun.disabled = true;
   try {
-    const res = await apiJSON("POST", "/assist/run", {
-      provider: state.assistProvider,
-      prompt,
-      model: els.assistModel.value,
-      effort: els.assistEffort.value,
-    });
+    if (!(await ensureAssistModels())) {
+      setAssistStatus("llm-gateway에 연결하지 못했습니다.", "err");
+      return;
+    }
+    const res = await apiJSON("POST", "/assist/run", { ...assistChoice(), prompt });
     els.assistOutput.textContent = res.output || "(빈 응답)";
     setAssistStatus("완료", "ok");
     if (res.meta) addTrace(res.meta);
@@ -959,8 +939,9 @@ function readTraces() {
   }
 }
 
-// addTrace records one LLM call (provider / model / effort / time / cost),
-// keeping only the most recent 3, persisted across reloads.
+// addTrace records one LLM call (what answered: provider / model / effort,
+// the tier it was asked by, time), keeping only the most recent 3, persisted
+// across reloads.
 function addTrace(meta) {
   const traces = [meta, ...readTraces()].slice(0, 3);
   lsSet(ASSIST_TRACE_KEY, JSON.stringify(traces));
@@ -978,8 +959,8 @@ function renderTraces() {
     const rest = [];
     if (m.model) rest.push(m.model);
     if (m.effort) rest.push(m.effort);
+    if (m.tier) rest.push((assistCatalog?.tiers || []).find((t) => t.id === m.tier)?.label || m.tier);
     if (m.durationMs) rest.push(`${(m.durationMs / 1000).toFixed(1)}s`);
-    if (m.costUsd) rest.push(`$${m.costUsd.toFixed(3)}`);
     if (rest.length) li.append(" · " + rest.join(" · "));
     els.assistTraces.appendChild(li);
   }
@@ -990,19 +971,15 @@ function setImportStatus(message, kind) {
   els.assistImportStatus.className = "assist-status" + (kind ? " " + kind : "");
 }
 
-// importScript sends a dropped markdown script to the selected AI CLI, which
-// extracts the title / id / intro summary and titles the script's links as
-// references; the result opens a fresh draft.
+// importScript sends a dropped markdown script through llm-gateway with the
+// chosen tier or model, which extracts the title / id / intro summary and
+// titles the script's links as references; the result opens a fresh draft.
 async function importScript(file) {
   if (!file) return;
   // One import at a time: a stray duplicate trigger (or an impatient re-drop
-  // while a minutes-long analysis runs) must not start a second CLI run.
+  // while a minutes-long analysis runs) must not start a second run.
   if (state.importing) {
     setImportStatus("이미 분석이 진행 중입니다 — 끝날 때까지 기다려 주세요.", "err");
-    return;
-  }
-  if (!state.assistProvider) {
-    setImportStatus("먼저 제공자를 선택하세요.", "err");
     return;
   }
   let text;
@@ -1028,12 +1005,11 @@ async function importScript(file) {
   tick();
   const timer = setInterval(tick, 1000);
   try {
-    const res = await apiJSON("POST", "/assist/analyze", {
-      provider: state.assistProvider,
-      model: els.assistModel.value,
-      effort: els.assistEffort.value,
-      script: text,
-    });
+    if (!(await ensureAssistModels())) {
+      setImportStatus("llm-gateway에 연결하지 못했습니다.", "err");
+      return;
+    }
+    const res = await apiJSON("POST", "/assist/analyze", { ...assistChoice(), script: text });
     await applyScriptMeta(res);
     if (res.meta) addTrace(res.meta);
     setImportStatus("완료 — 왼쪽에 새 초안을 채웠습니다.", "ok");
@@ -1071,12 +1047,16 @@ els.assistRun.addEventListener("click", runAssist);
 els.assistDebug.addEventListener("change", () => {
   els.assistChat.hidden = !els.assistDebug.checked;
 });
+els.assistTier.addEventListener("change", () => {
+  lsSet("editor:assist-tier", els.assistTier.value);
+  showAssistPick();
+});
 els.assistModel.addEventListener("change", () => {
-  lsSet(`editor:assist-model:${state.assistProvider}`, els.assistModel.value);
-  renderEfforts(state.assistProvider);
+  lsSet("editor:assist-model", els.assistModel.value);
+  renderEfforts();
 });
 els.assistEffort.addEventListener("change", () => {
-  lsSet(`editor:assist-effort:${state.assistProvider}`, els.assistEffort.value);
+  lsSet("editor:assist-effort", els.assistEffort.value);
 });
 els.assistPrompt.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
@@ -1118,4 +1098,4 @@ els.form.addEventListener("change", markDirty);
 els.filter.addEventListener("input", renderEpisodes);
 
 loadAll().catch((err) => setStatus(err.message, "err"));
-loadAssistProviders();
+loadAssistModels();

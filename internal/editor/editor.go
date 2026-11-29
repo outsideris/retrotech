@@ -15,6 +15,7 @@ import (
 
 	"github.com/outsideris/retrotech/internal/builder"
 	"github.com/outsideris/retrotech/internal/editor/assist"
+	"github.com/outsideris/retrotech/internal/llmgateway"
 	"github.com/outsideris/retrotech/internal/parser"
 )
 
@@ -30,6 +31,9 @@ type Config struct {
 	// RepoDir is the RetroTech project root. The editor reads/writes episodes
 	// under content/episodes and serves public/ for preview assets.
 	RepoDir string
+	// GatewaySocket is the llm-gateway socket the Assist calls go to. Empty
+	// means LLM_GATEWAY_SOCKET, then ~/.local/state/llm-gateway/gateway.sock.
+	GatewaySocket string
 }
 
 // Editor serves the episode management UI, its JSON API, and HTML previews.
@@ -45,6 +49,8 @@ type Editor struct {
 	putObject func(ctx context.Context, key, file string) error
 	// audioClient performs the pre-publish enclosure download checks.
 	audioClient *http.Client
+	// gateway runs every Assist call (internal/editor/assist).
+	gateway *llmgateway.Client
 }
 
 // New builds an Editor for the given repo. It fails if content/episodes is
@@ -67,6 +73,7 @@ func New(cfg Config) (*Editor, error) {
 		year:        time.Now().Year(),
 		putObject:   wranglerPut,
 		audioClient: &http.Client{},
+		gateway:     llmgateway.New(cfg.GatewaySocket),
 	}, nil
 }
 
@@ -81,6 +88,9 @@ func New(cfg Config) (*Editor, error) {
 //	POST   /_write/api/preview       render an episode page (no save)
 //	POST   /_write/api/audio/upload  upload an mp3 to the R2 audio bucket
 //	POST   /_write/api/audio/check   verify an enclosure URL downloads
+//	GET    /_write/api/assist/models  tiers and models from llm-gateway
+//	POST   /_write/api/assist/run     run a prompt through llm-gateway
+//	POST   /_write/api/assist/analyze script → episode metadata via llm-gateway
 //	/                                redirect to /_write/, else serve public/
 func (e *Editor) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -98,7 +108,7 @@ func (e *Editor) Handler() http.Handler {
 	mux.HandleFunc("POST /_write/api/drafts/{slug}/publish", e.handleDraftPublish)
 	mux.HandleFunc("POST /_write/api/audio/upload", e.handleAudioUpload)
 	mux.HandleFunc("POST /_write/api/audio/check", e.handleAudioCheck)
-	mux.HandleFunc("GET /_write/api/assist/providers", e.handleAssistProviders)
+	mux.HandleFunc("GET /_write/api/assist/models", e.handleAssistModels)
 	mux.HandleFunc("POST /_write/api/assist/run", e.handleAssistRun)
 	mux.HandleFunc("POST /_write/api/assist/analyze", e.handleAssistAnalyze)
 	// no-store so an updated app never serves stale UI cached by a previous
@@ -265,74 +275,42 @@ func (e *Editor) handleDraftPublish(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"id": id})
 }
 
-// handleAssistProviders lists the AI CLIs with the models each one offers, and
-// whether a run must name one of them, so the sidebar's model/effort dropdowns
-// are filled from this one catalog instead of a second copy in the UI that
-// could drift from what the server accepts.
-func (e *Editor) handleAssistProviders(w http.ResponseWriter, r *http.Request) {
-	type providerInfo struct {
-		Name          string         `json:"name"`
-		Available     bool           `json:"available"`
-		Models        []assist.Model `json:"models"`
-		RequiresModel bool           `json:"requiresModel"`
+// handleAssistModels serves the pickers' choices: the gateway's tiers and the
+// models it offers on this Mac. The list is read from the gateway each time,
+// so the sidebar never offers a model the gateway does not know.
+func (e *Editor) handleAssistModels(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	cat, err := assist.LoadCatalog(ctx, e.gateway)
+	if err != nil {
+		writeAssistError(w, err)
+		return
 	}
-	out := make([]providerInfo, 0)
-	for _, p := range assist.Providers() {
-		models := p.Models()
-		if models == nil {
-			models = []assist.Model{} // a CLI with no knobs serializes as [], not null
-		}
-		out = append(out, providerInfo{
-			Name:          p.Name(),
-			Available:     p.Available(),
-			Models:        models,
-			RequiresModel: assist.RequiresModel(p),
-		})
-	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, cat)
 }
 
-// Assist CLI timeouts. When one expires, exec.CommandContext SIGKILLs the CLI
-// and the raw error is a useless "signal: killed" — writeAssistError translates
-// it. Script analysis reads a whole transcript and titles every link in it, so
-// it gets far longer than an interactive prompt.
-const (
-	assistRunTimeout     = 3 * time.Minute
-	assistAnalyzeTimeout = 10 * time.Minute
-)
+// assistRunTimeoutSec is the gateway's limit for one free-form prompt.
+const assistRunTimeoutSec = 180
 
-// writeAssistError maps an assist provider failure to an HTTP response. A
-// context deadline (the CLI was killed mid-run) beats the provider's own error,
-// which would otherwise surface as an inscrutable "signal: killed".
-func writeAssistError(w http.ResponseWriter, ctx context.Context, err error, limit time.Duration) {
-	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		writeError(w, http.StatusGatewayTimeout,
-			fmt.Sprintf("AI 응답이 제한 시간(%.0f분)을 넘어 중단되었습니다. 더 빠른 모델이나 낮은 effort 로 다시 시도해 보세요.", limit.Minutes()))
-	case errors.Is(err, assist.ErrUnavailable):
-		writeError(w, http.StatusServiceUnavailable, err.Error())
-	default:
-		writeError(w, http.StatusBadGateway, err.Error())
-	}
+// writeAssistError maps a failed gateway call to an HTTP response carrying the
+// gateway's own message and fix, or how to start a gateway that is off.
+func writeAssistError(w http.ResponseWriter, err error) {
+	writeError(w, assist.HTTPStatus(err), assist.ErrorMessage(err))
 }
 
-// handleAssistRun runs a prompt through the selected AI CLI and returns its
-// text response. The CLI calls a model, so it can take a while; it runs under a
-// generous timeout.
+// handleAssistRun runs a prompt through the gateway with the chosen tier or
+// model and returns its text response.
 func (e *Editor) handleAssistRun(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Provider string `json:"provider"`
-		Prompt   string `json:"prompt"`
-		Model    string `json:"model"`
-		Effort   string `json:"effort"`
+		assist.Choice
+		Prompt string `json:"prompt"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	provider, ok := assist.Find(req.Provider)
-	if !ok {
-		writeError(w, http.StatusBadRequest, "unknown provider: "+req.Provider)
+	if err := req.Choice.Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	prompt := strings.TrimSpace(req.Prompt)
@@ -340,40 +318,28 @@ func (e *Editor) handleAssistRun(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "empty prompt")
 		return
 	}
-	opts := assist.Options{Model: req.Model, Effort: req.Effort}
-	if err := assist.Validate(provider, opts); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), assistRunTimeout)
-	defer cancel()
-	output, meta, err := provider.Run(ctx, prompt, opts)
+	output, meta, err := assist.RunText(r.Context(), e.gateway, assist.Call{Feature: "run", Choice: req.Choice, Prompt: prompt, TimeoutSec: assistRunTimeoutSec})
 	if err != nil {
-		writeAssistError(w, ctx, err, assistRunTimeout)
+		writeAssistError(w, err)
 		return
 	}
-	meta.Provider = provider.Name()
 	writeJSON(w, http.StatusOK, map[string]any{"output": output, "meta": meta})
 }
 
-// handleAssistAnalyze reads a podcast script through the selected AI CLI and
-// returns the extracted title / id / description plus the script's links
-// titled as references, to prefill the episode form.
+// handleAssistAnalyze reads a podcast script through the gateway and returns
+// the extracted title / id / description plus the script's links titled as
+// references, to prefill the episode form.
 func (e *Editor) handleAssistAnalyze(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Provider string `json:"provider"`
-		Model    string `json:"model"`
-		Effort   string `json:"effort"`
-		Script   string `json:"script"`
+		assist.Choice
+		Script string `json:"script"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	provider, ok := assist.Find(req.Provider)
-	if !ok {
-		writeError(w, http.StatusBadRequest, "unknown provider: "+req.Provider)
+	if err := req.Choice.Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	script := strings.TrimSpace(req.Script)
@@ -381,20 +347,11 @@ func (e *Editor) handleAssistAnalyze(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "empty script")
 		return
 	}
-	opts := assist.Options{Model: req.Model, Effort: req.Effort}
-	if err := assist.Validate(provider, opts); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), assistAnalyzeTimeout)
-	defer cancel()
-	sm, meta, err := assist.AnalyzeScript(ctx, provider, opts, script)
+	sm, meta, err := assist.AnalyzeScript(r.Context(), e.gateway, req.Choice, script)
 	if err != nil {
-		writeAssistError(w, ctx, err, assistAnalyzeTimeout)
+		writeAssistError(w, err)
 		return
 	}
-	meta.Provider = provider.Name()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"title":       sm.Title,
 		"id":          sm.ID,
