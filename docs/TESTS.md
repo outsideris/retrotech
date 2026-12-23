@@ -5,7 +5,8 @@
 ```bash
 go test ./...            # 전체
 go test ./internal/...   # 패키지별
-go test ./internal/builder/ -run TestBuildFeedMatchesGolden -v
+go test ./internal/builder -run 'Golden|Contract' -v        # 피드 형식 + 발행된 회차의 계약
+go test ./internal/builder -run 'Golden|Contract' -update   # 형식 변경 수락 + 새 회차를 계약에 기록
 cd desktop && npm test   # 데스크톱 앱(Electron 메인 프로세스) JS 테스트
 ```
 
@@ -17,7 +18,7 @@ cd desktop && npm test   # 데스크톱 앱(Electron 메인 프로세스) JS 테
 | 테스트 파일 | 대상 | 검증 범위 |
 | --- | --- | --- |
 | `internal/parser/parser_test.go` | `parser` | 프론트매터/본문 분리, 폴드(`>`)·따옴표 title 의 trailing newline 보존(피드 패리티 핵심), 블록 스칼라 description, 로드·날짜 내림차순 정렬·`index.*` 제외, **`chapters:` 파싱·`StartSeconds`("MM:SS"/"HH:MM:SS"/60분 초과/유효성)·불량 챕터 로드 거부**(빈 title·잘못된 start → `LoadEpisode` 에러) |
-| `internal/builder/feed_test.go` | `feed.go` | **피드 골든**: `BuildFeed` 출력이 `testdata/feed.golden.xml` 과 바이트 동일(휘발성 `lastBuildDate` 정규화)임을 전체 에피소드로 검증. **챕터**: 챕터 선언 시 `xmlns:podcast` + `<podcast:chapters>` + description 타임스탬프 줄 병기, 미선언 시 피드 무변화(네임스페이스·태그 부재). **description HTML**(`DescriptionHTML`): 줄바꿈→`<br/>`·빈 줄→`<p>`·연속 빈 줄 병합·앞뒤 개행 제거·맨 URL→`<a href>`·문장부호는 앵커 밖·`&`/`<`/`>` 이스케이프(URL 쿼리 `&` 포함)·빈 입력→빈 결과, 아이템 description 이 CDATA 안에서 이스케이프되지 않은 HTML 로 나가는지, **저장된 `feedDescription`** 이 있으면 그대로 실리고 평문 description 은 무시되는지, 저장된 HTML 뒤에도 챕터 문단이 덧붙는지 |
+| `internal/builder/feed_test.go` | `feed.go` | **피드 형식 골든**(`TestBuildFeedMatchesGolden`): 고정 예제 `testdata/episodes/*.md` 를 디렉터리째 읽어 만든 피드가 `testdata/feed.golden.xml` 과 바이트 동일(폴드·평문 제목, 0 미패딩 날짜, description2, 저장된 `feedDescription`, 챕터, 같은 날 두 회차의 순서). **발행된 회차의 계약**(`TestPublishedItemsKeepTheirContract`): 실제 `content/episodes` 로 만든 피드에서 `testdata/published-items.tsv` 에 기록된 회차가 모두 있고 guid·pubDate·enclosure(URL·크기)가 그대로인지. 기록에 없는 새 회차와 제목·설명·챕터 수정은 통과한다. **챕터**: 챕터 선언 시 `xmlns:podcast` + `<podcast:chapters>` + description 타임스탬프 줄 병기, 미선언 시 피드 무변화(네임스페이스·태그 부재). **description HTML**(`DescriptionHTML`): 줄바꿈→`<br/>`·빈 줄→`<p>`·연속 빈 줄 병합·앞뒤 개행 제거·맨 URL→`<a href>`·문장부호는 앵커 밖·`&`/`<`/`>` 이스케이프(URL 쿼리 `&` 포함)·빈 입력→빈 결과, 아이템 description 이 CDATA 안에서 이스케이프되지 않은 HTML 로 나가는지, **저장된 `feedDescription`** 이 있으면 그대로 실리고 평문 description 은 무시되는지, 저장된 HTML 뒤에도 챕터 문단이 덧붙는지 |
 | `internal/builder/chapters_test.go` | `chapters.go` | Podcasting 2.0 chapters JSON 생성(버전 "1.2.0", `startTime` 초 변환, title trim), 챕터 없는 에피소드는 nil, 잘못된 start 에러, `ChaptersRelPath` 경로 |
 | `internal/builder/badges_test.go` | `badges.go` | 항상 노출되는 Apple/YouTube/Spotify, `google` 유무에 따른 Google↔RSS 토글, 회차 딥링크 사용·`&`→`&amp;` href 이스케이프, 배지별 예약 높이(`height` SVG 비율, `height="0"` 부재 → CLS 방지) |
 | `internal/builder/render_test.go` | `render.go` | 홈·episodes 페이지 내비 링크(상호 연결), 에피소드 title·`<!--badges-->` 치환·footer, `## 레퍼런스:` 리스트의 `.refs` 자동 래핑, 한 개의 `role="main"` 랜드마크·skip 링크, **title 규칙**(`<title>`=맨이름·og:title=접미사, 전 페이지 타입) |
@@ -37,9 +38,10 @@ cd desktop && npm test   # 데스크톱 앱(Electron 메인 프로세스) JS 테
 | `internal/llmgateway/gatewaytest` | (테스트 도우미) | 유닉스 소켓의 가짜 llm-gateway: 2026-11-29 실제 응답 모양의 `/v1/models`, `/v1/run` 은 모르는 필드를 거부하고 요청을 기록, 답은 테스트가 정한다. macOS 소켓 경로 104바이트 제한 때문에 `/tmp/lgw-*` 를 쓴다. `Off` 는 아무도 듣지 않는 소켓 |
 | `desktop/restart-policy.test.js` | `desktop/restart-policy.js` | 사이드카 자동 재시작의 크래시 루프 가드(순수 모듈·클록 주입): 안정 사망은 항상 재시작, 연속 quick failure 3회 초과 시 포기, 안정 구동(≥10s) 시 카운터 리셋, spawn 즉시 실패도 계수(무한 재시작 방지). 실행: `cd desktop && npm test` |
 
-- 피드 골든(`testdata/feed.golden.xml`)은 마이그레이션 전 `gen-rss.js` 출력에서 운영 기준(pubDate 09:00 UTC)으로 고정해 커밋했다. **의도된** 피드 변경 시 이 파일을 갱신한다. 구독자 계약(guid/enclosure/pubDate)을 지키는 회귀 가드다. (2026-08-08: 아이템 `<description>` 을 HTML 로 내보내면서 골든을 갱신했다 — `gen-rss.js` 대비 divergence 는 description 뿐이고 나머지는 그대로다.)
-- **새 에피소드 추가 등 의도된 피드 변경 시 골든 갱신 절차:** `go run ./cmd/build` 후 `cp dist/feed.xml internal/builder/testdata/feed.golden.xml`. 커밋 전에 `git diff` 로 새 `<item>` 추가(및 `lastBuildDate`) 외에 기존 항목의 guid/enclosure/pubDate 가 바뀌지 않았는지 확인하고, 에피소드 md 와 골든을 **같은 커밋**에 포함한다(따로 커밋하면 CI 의 `TestBuildFeedMatchesGolden` 이 실패한다).
-- 피드 테스트는 `content/episodes/` 의 프론트매터만 로드해 빌드한다(본문 불필요). `episodeSourceDir` 상수로 경로 지정.
+- **피드 테스트는 두 가지를 따로 지킨다**(2026-12-23). 형식은 고정 예제로, 구독자 계약(guid/enclosure/pubDate)은 실제 회차로 본다. 그 전에는 골든이 실제 회차 전부의 피드였다. 그래서 새 회차를 올리거나 제목을 고칠 때마다 골든을 함께 갱신하지 않으면 CI 와 Cloudflare 배포가 막혔다(2h, 2i).
+- **새 에피소드를 올릴 때 테스트 쪽에서 할 일은 없다.** 다만 새 회차는 `published-items.tsv` 에 기록돼야 이후의 실수(파일 이름·오디오·날짜 변경)를 막는다. 위 `-update` 명령이 새 회차만 끝에 덧붙인다. 테스트를 `-v` 로 실행하면 아직 기록되지 않은 회차를 알려 준다.
+- **발행된 회차의 계약을 일부러 바꿀 때**(예: mp3 를 다시 올려 크기가 달라짐)는 `published-items.tsv` 의 그 줄을 손으로 고친다. `-update` 는 이미 기록된 줄을 고치지 않는다.
+- **피드 형식을 일부러 바꿀 때**는 `-update` 로 골든을 다시 만들고 `git diff` 로 바뀐 곳을 확인한다. 형식의 기준은 마이그레이션 전 `gen-rss.js` 출력(pubDate 09:00 UTC)이고, 아이템 `<description>` 만 2026-08-08 에 HTML 로 바꿨다.
 - 외부 의존성(goldmark·yaml) 자체는 테스트하지 않고, 우리 코드의 입출력·계약만 검증한다(CLAUDE.md 규칙).
 
 ## 접근성/성능 검증 (2층)

@@ -77,8 +77,8 @@ func TestRoundTripPreservesEveryEpisode(t *testing.T) {
 // TestComposedEpisodesProduceIdenticalFeed guards the subscriber contract
 // directly: the RSS feed built from episodes that have been round-tripped
 // through the editor must be byte-for-byte identical to the feed built from the
-// originals (the feed golden test in internal/builder enforces the absolute
-// bytes; this enforces that the editor never perturbs them).
+// originals (internal/builder pins the feed's format and what is already
+// published; this enforces that the editor never perturbs either).
 func TestComposedEpisodesProduceIdenticalFeed(t *testing.T) {
 	original := loadCorpus(t)
 

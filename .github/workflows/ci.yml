@@ -1,8 +1,8 @@
 name: CI
 
-# Verifies the Go build and tests — including the RSS feed golden test that
-# guards the subscriber-facing feed against unintended changes — plus a
-# Lighthouse audit that gates accessibility/SEO/best-practices on the built site.
+# Verifies the Go build and tests — including the RSS feed tests that keep
+# published episodes unchanged for subscribers — plus a Lighthouse audit that
+# gates accessibility/SEO/best-practices on the built site.
 on:
   push:
     branches: [main]

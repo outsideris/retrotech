@@ -109,9 +109,9 @@ Electron(desktop/main.js)  ──spawn──▶  Go 사이드카(cmd/app)  ─�
 
 ## 합성기 (`internal/editor/compose.go`) — 핵심 계약
 
-**RSS 피드 골든 테스트는 파싱된 프론트매터 값에만 의존하지 YAML 스타일에는 의존하지 않는다**
+**RSS 피드는 파싱된 프론트매터 값에만 의존하지 YAML 스타일에는 의존하지 않는다**
 (`feed.go` 는 본문을 읽지 않음). 따라서 합성 결과가 **재파싱 시 동일한 `Frontmatter` 값**을 내면
-`BuildFeed` 는 바이트 동일 → 골든 통과.
+`BuildFeed` 도 바이트 동일하다(실제 회차 전부로 확인하는 `TestComposedEpisodesProduceIdenticalFeed`).
 
 - 프론트매터: `yaml.Marshal` 대신 **고정 키 순서 커스텀 직렬화**.
 - title/description/description2: **리터럴 블록 스칼라 `|`** + chomping 지시자로 trailing newline

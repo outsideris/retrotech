@@ -1,9 +1,9 @@
 package builder
 
 import (
+	"encoding/xml"
+	"flag"
 	"os"
-	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -11,89 +11,140 @@ import (
 	"github.com/outsideris/retrotech/internal/parser"
 )
 
-// episodeSourceDir is where episode markdown lives.
-const episodeSourceDir = "../../content/episodes"
+// update rewrites the format golden and adds newly published episodes to the
+// record of published items. It never changes an item already recorded:
+//
+//	go test ./internal/builder -run 'Golden|Contract' -update
+var update = flag.Bool("update", false, "rewrite the feed golden and record new published items")
 
-// lastBuildDate is the one feed element that legitimately changes every build,
-// so it is normalised out before comparing against the golden.
-var lastBuildDateRE = regexp.MustCompile(`<lastBuildDate>[^<]*</lastBuildDate>`)
+const testSiteURL = "https://retrotech.outsider.dev"
 
-func normalizeFeed(s string) string {
-	return lastBuildDateRE.ReplaceAllString(s, "<lastBuildDate>X</lastBuildDate>")
-}
-
-// loadFrontmatterEpisodes reads every episode file's frontmatter (the feed
-// needs no rendered body), tolerating both .md and the current .mdx source so
-// the golden check runs before the content is converted.
-func loadFrontmatterEpisodes(t *testing.T, dir string) []parser.Episode {
-	t.Helper()
-	entries, err := os.ReadDir(dir)
+// TestBuildFeedMatchesGolden pins the feed's exact bytes for the fixed episodes
+// in testdata/episodes, going the whole way from a directory of markdown files
+// to the XML. They cover the shapes real episodes have: folded and plain titles,
+// unpadded dates, description2, stored feedDescription, chapters, two episodes
+// on one date. Live episodes are not in it, so publishing or editing one cannot
+// fail this test — only a change to the feed's format can, and an intended one
+// is accepted with -update and reviewed in the diff.
+func TestBuildFeedMatchesGolden(t *testing.T) {
+	const goldenPath = "testdata/feed.golden.xml"
+	eps, err := parser.LoadEpisodes("testdata/episodes")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var eps []parser.Episode
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		name := e.Name()
-		ext := filepath.Ext(name)
-		if ext != ".md" && ext != ".mdx" {
-			continue
-		}
-		if strings.HasPrefix(name, "index.") {
-			continue
-		}
-		data, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil {
+	got := string(BuildFeed(eps, FeedConfig{SiteURL: testSiteURL}, time.Date(2026, 9, 21, 3, 4, 5, 0, time.UTC)))
+	if *update {
+		if err := os.WriteFile(goldenPath, []byte(got), 0644); err != nil {
 			t.Fatal(err)
 		}
-		fmBytes, _, err := parser.SplitFrontmatterAndBody(data)
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		fm, err := parser.ParseFrontmatter(fmBytes)
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		eps = append(eps, parser.Episode{Frontmatter: fm, ID: strings.TrimSuffix(name, ext)})
 	}
-	return eps
-}
-
-// TestBuildFeedMatchesGolden asserts the Go feed is byte-identical (modulo the
-// volatile lastBuildDate) to the feed.xml the old scripts/gen-rss.js produced —
-// the subscriber contract (guid/enclosure/pubDate) and every other field.
-func TestBuildFeedMatchesGolden(t *testing.T) {
-	golden, err := os.ReadFile("testdata/feed.golden.xml")
+	golden, err := os.ReadFile(goldenPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	eps := loadFrontmatterEpisodes(t, episodeSourceDir)
-	if len(eps) == 0 {
-		t.Fatal("no episodes found")
-	}
-
-	got := BuildFeed(eps, FeedConfig{SiteURL: "https://retrotech.outsider.dev"}, time.Now())
-
-	g := normalizeFeed(string(got))
-	w := normalizeFeed(string(golden))
-	if g == w {
+	want := string(golden)
+	if got == want {
 		return
 	}
 
 	// Report the first divergence with surrounding context.
-	n := len(g)
-	if len(w) < n {
-		n = len(w)
-	}
 	i := 0
-	for i < n && g[i] == w[i] {
+	for i < len(got) && i < len(want) && got[i] == want[i] {
 		i++
 	}
 	t.Fatalf("feed mismatch at byte %d (got %d bytes, want %d bytes)\n--- got  ---\n%q\n--- want ---\n%q",
-		i, len(g), len(w), context(g, i), context(w, i))
+		i, len(got), len(want), context(got, i), context(want, i))
+}
+
+// publishedItem is what a podcast app keys an episode on. Changing any of it
+// once the episode is out makes apps list it twice, download it again or move
+// it in time.
+type publishedItem struct{ GUID, PubDate, EnclosureURL, EnclosureLength string }
+
+func (p publishedItem) line() string {
+	return strings.Join([]string{p.GUID, p.PubDate, p.EnclosureURL, p.EnclosureLength}, "\t")
+}
+
+// TestPublishedItemsKeepTheirContract compares the feed built from the live
+// episodes with testdata/published-items.tsv, the record of what subscribers
+// already have. Every recorded episode must still be there with the same guid,
+// pubDate and enclosure. Anything else — a new episode, a corrected title or
+// description, chapters — is not part of that contract and passes, so
+// publishing needs no change here. A new episode is protected once it is in the
+// record, which -update takes care of.
+func TestPublishedItemsKeepTheirContract(t *testing.T) {
+	const recordPath = "testdata/published-items.tsv"
+	eps, err := parser.LoadEpisodes("../../content/episodes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := feedItems(t, BuildFeed(eps, FeedConfig{SiteURL: testSiteURL}, time.Now()))
+	live := make(map[string]publishedItem, len(items))
+	for _, it := range items {
+		live[it.GUID] = it
+	}
+
+	data, err := os.ReadFile(recordPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := string(data)
+	if *update {
+		// The feed is newest-first; the record grows at the end.
+		for i := len(items) - 1; i >= 0; i-- {
+			if !strings.Contains(record, "\n"+items[i].GUID+"\t") {
+				record += items[i].line() + "\n"
+			}
+		}
+		if err := os.WriteFile(recordPath, []byte(record), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	recorded := 0
+	for _, line := range strings.Split(record, "\n") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		recorded++
+		guid, _, _ := strings.Cut(line, "\t")
+		it, ok := live[guid]
+		if !ok {
+			t.Errorf("a published episode is gone from the feed:\n  %s", line)
+		} else if it.line() != line {
+			t.Errorf("a published episode changed for subscribers:\n  now:       %s\n  published: %s", it.line(), line)
+		}
+		delete(live, guid)
+	}
+	if recorded == 0 {
+		t.Fatalf("%s records no episodes", recordPath)
+	}
+	for guid := range live {
+		t.Logf("not in the record yet, so not protected: %s (add it with -update)", guid)
+	}
+}
+
+// feedItems reads the contract fields back out of a built feed.
+func feedItems(t *testing.T, feed []byte) []publishedItem {
+	t.Helper()
+	var doc struct {
+		Items []struct {
+			GUID      string `xml:"guid"`
+			PubDate   string `xml:"pubDate"`
+			Enclosure struct {
+				URL    string `xml:"url,attr"`
+				Length string `xml:"length,attr"`
+			} `xml:"enclosure"`
+		} `xml:"channel>item"`
+	}
+	if err := xml.Unmarshal(feed, &doc); err != nil {
+		t.Fatalf("the feed is not valid XML: %v", err)
+	}
+	out := make([]publishedItem, len(doc.Items))
+	for i, it := range doc.Items {
+		out[i] = publishedItem{it.GUID, it.PubDate, it.Enclosure.URL, it.Enclosure.Length}
+	}
+	return out
 }
 
 // Chapters must surface in the feed two ways — a <podcast:chapters> link (with
@@ -124,7 +175,7 @@ func TestBuildFeedWithChapters(t *testing.T) {
 		},
 	}
 
-	feed := string(BuildFeed([]parser.Episode{withChapters, plain}, FeedConfig{SiteURL: "https://retrotech.outsider.dev"}, time.Now()))
+	feed := string(BuildFeed([]parser.Episode{withChapters, plain}, FeedConfig{SiteURL: testSiteURL}, time.Now()))
 
 	if !strings.Contains(feed, `xmlns:podcast="https://podcastindex.org/namespace/1.0"`) {
 		t.Error("feed missing podcast namespace declaration")
@@ -215,7 +266,7 @@ func TestFeedItemDescriptionIsHTMLInsideCDATA(t *testing.T) {
 			Author:       "Outsider",
 		},
 	}
-	feed := string(BuildFeed([]parser.Episode{ep}, FeedConfig{SiteURL: "https://retrotech.outsider.dev"}, time.Now()))
+	feed := string(BuildFeed([]parser.Episode{ep}, FeedConfig{SiteURL: testSiteURL}, time.Now()))
 
 	// description carries a trailing newline and feedDescription joins the two
 	// fields with another, so description2 lands in its own paragraph.
@@ -244,7 +295,7 @@ func TestFeedUsesStoredFeedDescription(t *testing.T) {
 			Author:          "Outsider",
 		},
 	}
-	feed := string(BuildFeed([]parser.Episode{ep}, FeedConfig{SiteURL: "https://retrotech.outsider.dev"}, time.Now()))
+	feed := string(BuildFeed([]parser.Episode{ep}, FeedConfig{SiteURL: testSiteURL}, time.Now()))
 
 	if !strings.Contains(feed, "<description><![CDATA[<p>저장된 <b>HTML</b> 그대로.</p>]]></description>") {
 		t.Error("stored feedDescription was not shipped verbatim")
@@ -268,7 +319,7 @@ func TestFeedAppendsChaptersToStoredFeedDescription(t *testing.T) {
 			Chapters:        []parser.Chapter{{Start: "00:00", Title: "인트로"}},
 		},
 	}
-	feed := string(BuildFeed([]parser.Episode{ep}, FeedConfig{SiteURL: "https://retrotech.outsider.dev"}, time.Now()))
+	feed := string(BuildFeed([]parser.Episode{ep}, FeedConfig{SiteURL: testSiteURL}, time.Now()))
 
 	if !strings.Contains(feed, "<p>저장된 HTML.</p><p>00:00 인트로</p>") {
 		t.Error("chapter lines were not appended to the stored feed HTML")
@@ -288,7 +339,7 @@ func TestBuildFeedWithoutChaptersUnchanged(t *testing.T) {
 			Author:      "Outsider",
 		},
 	}
-	feed := string(BuildFeed([]parser.Episode{ep}, FeedConfig{SiteURL: "https://retrotech.outsider.dev"}, time.Now()))
+	feed := string(BuildFeed([]parser.Episode{ep}, FeedConfig{SiteURL: testSiteURL}, time.Now()))
 	if strings.Contains(feed, "xmlns:podcast") {
 		t.Error("chapterless feed must not declare the podcast namespace")
 	}

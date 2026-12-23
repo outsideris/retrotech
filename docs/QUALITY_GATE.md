@@ -23,7 +23,7 @@
 ## 필수 확인 항목
 
 - [ ] **컴파일/정적검사:** `go build ./...` · `go vet ./...` 통과.
-- [ ] **테스트:** `go test ./...` 통과. 특히 **피드 골든**(`internal/builder/testdata/feed.golden.xml`)이 구독자 계약(guid/enclosure/pubDate)을 지키는지. **새 에피소드를 추가했다면** 골든도 같은 커밋에서 갱신해야 한다(절차: [TESTS.md](./TESTS.md)).
+- [ ] **테스트:** `go test ./...` 통과. 특히 **발행된 회차의 계약**(`TestPublishedItemsKeepTheirContract`)과 **피드 형식 골든**. 새 에피소드는 갱신 없이 통과한다. 계약에 기록하는 방법과 일부러 바꿀 때의 절차는 [TESTS.md](./TESTS.md).
 - [ ] **빌드:** `go run ./cmd/build` 성공.
 - [ ] **RSS 생성:** `dist/feed.xml` 이 생성되고 iTunes 필드가 포함되는지.
 - [ ] **정적 산출물:** `dist/` 에 HTML(홈/episodes/404 + 에피소드 전체 편수) + `feed.xml` + `sitemap.xml` + 자산(`assets/styles.<hash>.css` 포함)이 생성되는지. `chapters:` 선언 에피소드가 있으면 `episodes/<id>.chapters.json` 도 생성되는지.
@@ -52,6 +52,7 @@
 
 ## 마지막 검토
 
+- **2026-12-23 (피드 테스트 분리):** 피드 골든을 고정 예제의 형식 검사로 바꾸고, 실제 회차는 발행된 회차의 guid/enclosure/pubDate 만 기록(`published-items.tsv`)과 대조한다. **새 에피소드를 올릴 때 골든을 갱신하던 절차는 없어졌다**(아래 2026-08-08 항목은 이력이다).
 - **2026-11-29 (llm-gateway 전환):** 에디터 Assist·대본 분석·조사 리더의 AI 호출을 llm-gateway 로 옮겼다. 앱에 모델 목록이 없으므로 **CLI 업그레이드 때 카탈로그를 갱신하던 절차는 없어졌다**(아래 2026-09~10 항목은 이력이다). 대신 게이트웨이 호출 계약(요청 필드·오류 처리)을 바꾸면 실행 중인 게이트웨이로 짧게 확인한다: `GET /_write/api/assist/models`, `POST /_write/api/assist/run` 을 등급 하나와 제공자별 직접 선택 하나로, 대본 분석 하나, 조사 리더는 보고서 사본에서 한 건. 단위 테스트는 가짜 게이트웨이(`internal/llmgateway/gatewaytest`)만 쓰고, `newTestServer` 는 아무도 듣지 않는 소켓을 써서 실제 게이트웨이에 닿지 않는다. `internal/llmgateway` 는 게이트웨이 USAGE.md 의 복사본이라 고치지 않고, 안내가 바뀌면 다시 복사한다.
 - **2026-10-29 (조사 리더):** 리더의 기본 모델을 GPT-6 Sol 에서 GPT-6.1 Sol 로 교체했다(codex 0.160.0, Assist 카탈로그는 그대로). 리더 절의 "조사 모델 목록 변경 시" 항목대로 확인했다. **새 세대는 CLI 기본 깊이가 달라질 수 있다** — GPT-6.1 Sol 은 low, GPT-6 Sol 은 medium 이다. 리더의 깊이 목록(medium 부터)은 큐레이션 결정이라 그대로 두고, 문서의 깊이 안내가 새 모델에도 맞는지 확인한다. 9/30 에 따로 했던 저장값 복원 확인을 그 항목에 넣었다.
 - **2026-10-13:** Assist 카탈로그를 claude 2.1.296·codex 0.160.0 기준으로 갱신했다(Haiku 4.5 → Haiku 5.5, GPT-6.1 Sol 추가). claude 2.1.289 는 Haiku 5.5 를 `unrecognized_model` 로 표시해 CLI 부터 올렸다(Haiku 5.5 는 2.1.293 이상). codex 0.160.0 은 GPT-6.1 Sol 을 그대로 돌려서 올리지 않았다 — **설치된 CLI 가 새 모델을 돌리면 업그레이드는 필수가 아니다.** 10개 모델 모두 `POST /_write/api/assist/run` 으로 짧게 호출해 확인했다. 카탈로그에 effort 를 안 받는 모델이 없어졌으므로 사이드바의 "노브 숨김"은 실행 중인 앱으로 확인할 수 없고, 서버 쪽 거부만 단위 테스트(가상 목록)가 지킨다.

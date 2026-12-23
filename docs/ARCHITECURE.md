@@ -37,7 +37,7 @@ retrotech/
 │  │  └─ parser.go         #   Frontmatter/Episode 모델, SortEpisodes
 │  ├─ builder/
 │  │  ├─ feed.go           # iTunes RSS 피드 생성(encoding 문자열)
-│  │  ├─ feed_test.go      #   골든 테스트(testdata/feed.golden.xml)
+│  │  ├─ feed_test.go      #   형식 골든(testdata/episodes → feed.golden.xml) + 발행된 회차의 계약(published-items.tsv)
 │  │  ├─ badges.go         # 구독 배지(Apple/YouTube/Spotify/Google|RSS) HTML
 │  │  ├─ render.go         # 페이지 빌더 + goldmark + 프로즈 후처리
 │  │  ├─ render_layout.go  # 페이지 셸·head·메타·footer·날짜
@@ -140,7 +140,7 @@ go run ./cmd/build
 - `content/episodes/` 의 프론트매터를 읽어 RSS 2.0 + `itunes` 네임스페이스 `feed.xml` 을 만든다(Apple Podcasts 규격).
 - **이전 `scripts/gen-rss.js`(rss npm 라이브러리) 출력과 바이트 패리티**를 목표로 문자열로 재현한다(`encoding/xml` 은 CDATA·네임스페이스 순서·self-closing 을 그대로 못 냄). 휘발성 `lastBuildDate` 만 매 빌드 갱신.
 - 구독자 계약(불변): 각 항목 `guid`(=`/episodes/{id}`)·`enclosure`·`pubDate`. `pubDate` 는 날짜 09:00 UTC(빌드 머신 TZ 무관, 결정적).
-- 항목은 발행일 내림차순(동일 날짜 id 내림차순). `internal/builder/testdata/feed.golden.xml` 골든 테스트로 회귀 방지.
+- 항목은 발행일 내림차순(동일 날짜 id 내림차순). 형식은 고정 예제의 골든(`internal/builder/testdata/feed.golden.xml`)으로, 발행된 회차의 구독자 계약은 기록(`published-items.tsv`)과 대조해 지킨다. 새 회차는 둘 다 갱신하지 않아도 배포된다([TESTS.md](./TESTS.md)).
 - **아이템 `<description>` 은 HTML 이고, 그 HTML 은 md 에 저장된다.** 팟캐스트 앱은 description 을 HTML 로 렌더하므로 평문 줄바꿈이 공백으로 뭉개진다(Apple Podcasts 에서 description2 블록이 요약 문단에 붙어 나오던 원인).
   - 프론트매터 **`feedDescription`** 이 피드로 나갈 HTML 을 그대로 담는다 — 에디터가 저장 시 `description` + `description2` 에서 파생해 기록하므로(`internal/editor/derive.go` 의 `deriveFeedDescription`) md 만 봐도 구독자가 받는 내용이 보인다. `description`·`description2` 는 사람이 읽는 평문 소스로 남는다(사이트 목록 페이지는 계속 `description` 을 쓴다).
   - 변환기는 `builder.DescriptionHTML`: 빈 줄로 나뉜 블록 → `<p>`, 블록 안 줄바꿈 → `<br/>`, 맨 URL → `<a href>`. 텍스트는 `&`·`<`·`>` 만 이스케이프하고(따옴표·아포스트로피는 그대로 — 태그만 걷어내는 앱에서 `&#39;` 로 보이는 것 방지) 전체는 CDATA 안에 그대로 실린다.
@@ -150,7 +150,7 @@ go run ./cmd/build
 - **챕터(타임스탬프).** 프론트매터 `chapters:` 가 있는 에피소드는 두 경로로 피드에 반영된다(`internal/builder/chapters.go`):
   - **Podcasting 2.0**: `episodes/<id>.chapters.json`(`{"version":"1.2.0","chapters":[{"startTime":초,"title":…}]}`) 생성 + 아이템에 `<podcast:chapters url=… type="application/json+chapters"/>`. 지원 앱(Overcast·Pocket Casts 등)은 챕터 목록/탭 이동 UI 를 보여준다.
   - **폴백**: 아이템 `<description>` 끝에 `MM:SS 제목` 줄을 덧붙인다(HTML 변환 후엔 자체 `<p>` 안의 `<br/>` 구분 줄) — Apple Podcasts·Spotify·YouTube 가 자동으로 클릭 가능한 타임스탬프로 인식.
-  - `xmlns:podcast` 네임스페이스는 **챕터 선언 에피소드가 하나라도 있을 때만** 선언 — 그 전까지 피드는 골든과 바이트 동일하게 유지된다.
+  - `xmlns:podcast` 네임스페이스는 **챕터 선언 에피소드가 하나라도 있을 때만** 선언한다.
 - **하드코딩:** `SITE_URL = 'https://retrotech.outsider.dev'`(`feed.go`/`cmd/build`).
 
 ## 에피소드 관리 데스크톱 앱 (RetroTech Editor)
@@ -169,8 +169,8 @@ go run ./cmd/build
   `store.go`(에피소드 파일 CRUD·슬러그 검증·atomic write), `drafts.go`(초안 JSON 저장·발행),
   `derive.go`(구조화 폼의 `description` 을 도입부에서 파생 — 마크다운 링크 제거),
   `form.go`(본문↔구조 무손실 파싱), `compose.go`(마크다운 합성). **합성 계약:** 피드는 프론트매터 값만
-  읽으므로(`feed.go` 본문 미사용), 합성 결과가 재파싱 시 동일 값을 내면 `BuildFeed` 바이트 동일 →
-  골든 통과. 기존 파일 저장 시 프론트매터 스타일만 1회 정규화(값·피드 불변, 테스트로 증명). 구조화
+  읽으므로(`feed.go` 본문 미사용), 합성 결과가 재파싱 시 동일 값을 내면 `BuildFeed` 도 바이트
+  동일하다(`TestComposedEpisodesProduceIdenticalFeed`). 기존 파일 저장 시 프론트매터 스타일만 1회 정규화(값·피드 불변, 테스트로 증명). 구조화
   회차의 `description` 은 클라이언트 값이 아니라 서버가 도입부에서 파생한다 — 단, `Update` 는 도입부
   미변경 시 저장된 description 바이트를 보존해 옛 회차 저장이 피드를 바꾸지 않는다. 폼에 입력란이 없는
   `chapters` 는 저장 요청에 없으면 파일의 값을 그대로 둔다(빈 목록을 명시해야 지워진다).
