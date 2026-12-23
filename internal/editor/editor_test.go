@@ -663,7 +663,7 @@ func TestAssistRequestValidation(t *testing.T) {
 func TestAssistAnalyzeForwardsTheChoice(t *testing.T) {
 	gw := gatewaytest.New(t)
 	gw.Reply = func(llmgateway.Request) (int, string) {
-		return 200, `{"ok":true,"provider":"codex","model":"gpt-6.2-sol","effort":"xhigh","tier":"deep","text":"{\"title\":\"2i. Subversion\",\"id\":\"2i\",\"description\":\"요약.\"}"}`
+		return 200, `{"ok":true,"provider":"codex","model":"gpt-6.2-sol","effort":"xhigh","tier":"deep","text":"","json":{"title":"2i. Subversion","id":"2i","description":"요약.","references":[]}}`
 	}
 	srv, _ := newTestServerWith(t, gw.Socket)
 	resp, body := do(t, srv, "POST", "/_write/api/assist/analyze", map[string]string{"tier": "deep", "script": "# 2i. Subversion"})

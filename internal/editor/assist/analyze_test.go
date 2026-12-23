@@ -1,32 +1,75 @@
 package assist
 
 import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/outsideris/retrotech/internal/llmgateway"
+	"github.com/outsideris/retrotech/internal/llmgateway/gatewaytest"
 )
 
-func TestParseScriptMeta(t *testing.T) {
-	sm, err := parseScriptMeta(`{"title":"2h. VCS: Git","id":"2h","description":"git 이야기"}`)
-	if err != nil || sm.Title != "2h. VCS: Git" || sm.ID != "2h" || sm.Description != "git 이야기" {
-		t.Errorf("plain JSON: %#v err %v", sm, err)
+// answer makes the fake gateway return meta as the structured result.
+func answer(meta string) func(llmgateway.Request) (int, string) {
+	return func(llmgateway.Request) (int, string) {
+		return 200, `{"ok":true,"provider":"claude","model":"claude-opus-5-5","effort":"xhigh","tier":"deep","text":"(본문은 쓰지 않는다)","json":` + meta + `}`
 	}
+}
 
-	// A model that wraps the object in a ```json fence with surrounding prose.
-	fenced := "결과입니다:\n```json\n{\"title\":\"T\",\"id\":\"\",\"description\":\"요약\"}\n```\n이상."
-	sm, err = parseScriptMeta(fenced)
-	if err != nil || sm.Title != "T" || sm.ID != "" || sm.Description != "요약" {
-		t.Errorf("fenced: %#v err %v", sm, err)
-	}
+// TestAnalyzeScript goes from a script to the finished metadata: what is asked
+// for (feature, limit, schema, the page's own title) and how the answer is
+// tidied up and matched with the script's links.
+func TestAnalyzeScript(t *testing.T) {
+	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "<title>Apache Subversion | Apache</title>")
+	}))
+	defer page.Close()
+	gw := gatewaytest.New(t)
+	gw.Reply = answer(`{"title":" Episode 2i Subversion ","id":" 2i ","description":" 요약. ","references":[{"title":"Apache Subversion","url":"` + page.URL + `/svn"},{"title":"지어낸 링크","url":"https://invented.example/"}]}`)
 
-	if sm, _ := parseScriptMeta(`{"title":"  X  ","id":" 1a ","description":" d "}`); sm.Title != "X" || sm.ID != "1a" || sm.Description != "d" {
-		t.Errorf("whitespace not trimmed: %#v", sm)
+	sm, meta, err := AnalyzeScript(t.Context(), gw.Client(), Choice{Tier: "deep"}, "# Episode 2i Subversion\n\n[여기]("+page.URL+"/svn)\n")
+	if err != nil {
+		t.Fatal(err)
 	}
+	want := ScriptMeta{Title: "2i Subversion", ID: "2i", Description: "요약.", References: []ScriptRef{{Title: "Apache Subversion", URL: page.URL + "/svn"}}}
+	if !reflect.DeepEqual(sm, want) || meta.Tier != "deep" || meta.Model != "claude-opus-5-5" {
+		t.Errorf("got %+v / %+v, want %+v", sm, meta, want)
+	}
+	req := gw.Requests()[0]
+	if req.Feature != "analyze" || req.TimeoutSec != AnalyzeTimeoutSec || req.Tier != "deep" || req.Web != "" {
+		t.Errorf("request = %+v", req)
+	}
+	if !strings.Contains(req.Prompt, "1. 여기 | "+page.URL+"/svn | Apache Subversion | Apache\n") {
+		t.Errorf("the link is not listed with its page title:\n%s", req.Prompt)
+	}
+	var schema struct {
+		Required             []string
+		AdditionalProperties *bool
+		Properties           map[string]any
+	}
+	if err := json.Unmarshal(req.Schema, &schema); err != nil {
+		t.Fatalf("schema: %v", err)
+	}
+	if schema.AdditionalProperties == nil || *schema.AdditionalProperties || len(schema.Required) != len(schema.Properties) || len(schema.Required) != 4 {
+		t.Errorf("schema must require all four fields and allow no others: %s", req.Schema)
+	}
+}
 
-	if _, err := parseScriptMeta("sorry, I can't do that"); err == nil {
-		t.Error("non-JSON response should error")
-	}
-	if _, err := parseScriptMeta(`{"title":"","description":""}`); err == nil {
-		t.Error("empty title and description should error")
+func TestAnalyzeScriptRefusesAnEmptyResult(t *testing.T) {
+	gw := gatewaytest.New(t)
+	for name, reply := range map[string]string{
+		"no structured result":      `{"ok":true,"text":"죄송합니다"}`,
+		"null":                      `{"ok":true,"text":"","json":null}`,
+		"neither title nor summary": `{"ok":true,"text":"","json":{"title":" ","id":"","description":"","references":[]}}`,
+	} {
+		gw.Reply = func(llmgateway.Request) (int, string) { return 200, reply }
+		if sm, _, err := AnalyzeScript(t.Context(), gw.Client(), Choice{Tier: "light"}, "대본"); err == nil {
+			t.Errorf("%s: got %+v, want an error", name, sm)
+		}
 	}
 }
 
@@ -53,20 +96,6 @@ func TestNormalizeScriptTitle(t *testing.T) {
 		if got := normalizeScriptTitle(tt.in); got != tt.want {
 			t.Errorf("%s: normalizeScriptTitle(%q) = %q, want %q", tt.name, tt.in, got, tt.want)
 		}
-	}
-
-	// The whole point is the imported form: the title arrives label-free.
-	sm, err := parseScriptMeta(`{"title":"Episode 2i Subversion","id":"2i","description":"요약"}`)
-	if err != nil || sm.Title != "2i Subversion" || sm.ID != "2i" {
-		t.Errorf("parseScriptMeta did not strip the label: %#v err %v", sm, err)
-	}
-}
-
-func TestParseScriptMetaReferences(t *testing.T) {
-	sm, err := parseScriptMeta(`{"title":"T","id":"","description":"d",
-		"references":[{"title":"jQuery","url":"https://jquery.com/"}]}`)
-	if err != nil || len(sm.References) != 1 || sm.References[0].Title != "jQuery" {
-		t.Errorf("references not parsed: %#v err %v", sm, err)
 	}
 }
 
@@ -106,36 +135,27 @@ func TestReconcileRefs(t *testing.T) {
 	}
 }
 
-// TestAnalyzePromptIncludesLinksAndRules: every extracted URL must reach the
-// prompt (the model can only title what it is shown), along with the naming
-// rules; a script with no links must not ask for references at all.
-func TestAnalyzePromptIncludesLinksAndRules(t *testing.T) {
+// TestAnalyzePromptListsEveryLink: every extracted URL must reach the prompt (the
+// model can only title what it is shown), along with the naming rules and what
+// is known about each link.
+func TestAnalyzePromptListsEveryLink(t *testing.T) {
 	links := []Link{
 		{Text: "John Resig", URL: "https://johnresig.com/"},
 		{Text: "", URL: "https://en.wikipedia.org/wiki/JSONP"},
 	}
-	p := analyzePrompt("대본 본문", links)
-	for _, l := range links {
-		if !strings.Contains(p, l.URL) {
-			t.Errorf("prompt missing URL %s", l.URL)
-		}
-	}
-	for _, must := range []string{"references", "Wikipedia", "링크 목록", "앵커 텍스트"} {
+	p := analyzePrompt("대본 본문", links, map[string]string{"https://en.wikipedia.org/wiki/JSONP": "JSONP - Wikipedia"})
+	for _, must := range []string{
+		"1. John Resig | https://johnresig.com/ | (없음)\n",
+		"2. (없음) | https://en.wikipedia.org/wiki/JSONP | JSONP - Wikipedia\n",
+		refTitleRules,
+		"대본 본문",
+	} {
 		if !strings.Contains(p, must) {
 			t.Errorf("prompt missing %q", must)
 		}
 	}
 
-	if p := analyzePrompt("대본 본문", nil); strings.Contains(p, "references") {
-		t.Error("link-less prompt should not mention references")
-	}
-}
-
-func TestExtractJSONObject(t *testing.T) {
-	if got := extractJSONObject(`prefix {"a":1} suffix`); got != `{"a":1}` {
-		t.Errorf("got %q", got)
-	}
-	if got := extractJSONObject("no json here"); got != "no json here" {
-		t.Errorf("passthrough: %q", got)
+	if p := analyzePrompt("대본 본문", nil, nil); strings.Contains(p, "링크 목록") || !strings.Contains(p, "빈 배열") {
+		t.Errorf("a script without links should ask for an empty list:\n%s", p)
 	}
 }

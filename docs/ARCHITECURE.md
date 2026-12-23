@@ -233,6 +233,7 @@ go run ./cmd/build
 | **오디오 호스팅** | 프론트매터 `enclosure.url` | `retrotech-episodes.outsider.dev/*.mp3` (Cloudflare R2 버킷 `retrotech`) |
 | **wrangler CLI** | `internal/editor/audio.go`(에디터 앱 전용) | 에디터의 mp3 → R2 업로드(`r2 object put`). `wrangler login` 자체 인증 |
 | **llm-gateway** | `internal/llmgateway`, `internal/editor/assist`(에디터·조사 리더) | Claude·Codex CLI 실행·모델 목록·로그인·한도·오류 코드. 각 Mac 에 terrarium 으로 설치된 로컬 게이트웨이의 유닉스 소켓 |
+| **대본이 링크한 페이지** | `internal/editor/assist/titles.go`(에디터 앱 전용) | 대본 분석 전에 각 페이지를 GET 으로 읽어 `<title>` 을 얻는다. 못 읽으면 빼고 진행 |
 
 ## 배포
 

@@ -49,7 +49,9 @@ Electron(desktop/main.js)  ──spawn──▶  Go 사이드카(cmd/app)  ─�
 - **대본 링크 → 레퍼런스(`assist/links.go`·`analyze.go`).** `ExtractLinks` 가 대본에서 마크다운 링크
   (이미지 제외)와 맨 URL 을 문서 순서·URL 중복 제거로 추출하고(`utm_source=chatgpt.com` 은 항상 제거 —
   그 외 URL 은 대본 그대로; 제거는 dedupe 전에 수행해 클린 URL 과 utm 변형이 하나로 합쳐진다), 그 목록을 분석 프롬프트에 명시해 모델은
-  **제목만** 붙인다(제목 규칙 `refTitleRules` — DESIGN.md 「레퍼런스 제목 규칙」과 동일). 응답은
+  **제목만** 붙인다(제목 규칙 `refTitleRules` — DESIGN.md 「레퍼런스 제목 규칙」과 동일). 목록에는 각 페이지의
+  `<title>` 도 넣는다(`titles.go`, 2026-12-23): 동시에 8개, 한 페이지 9초, 전체 45초, 1MiB 까지 읽고, 못 읽은
+  페이지는 빼고 진행한다. 프로젝트나 작성자를 드러내지 않는 User-Agent 를 쓴다. 응답은
   `reconcileRefs` 로 추출 목록과 대조: 모델이 빠뜨린 링크는 앵커 텍스트 → URL 순으로 폴백, 목록에 없는
   URL 은 폐기 — 결과는 항상 "대본의 링크 전부, 문서 순서, 정확히 한 번". `/api/assist/analyze` 가
   `references: [{title,url}]` 로 반환하고 UI 는 레퍼런스 행으로 채운다. 제한 시간: 분석 600초·일반 실행
@@ -184,8 +186,8 @@ struct 순서로 이동). 측정: 23편 재출력 시 총 65줄 변경, **전부
   요청은 그 전에도 게이트웨이가 요청 때 정하므로 바로 새 버전으로 실행되고 사용 내역에 그 모델이 찍힌다.
   게이트웨이는 시작할 때, 1시간마다, CLI 실행 파일이 바뀐 요청 때, 스스로 CLI 를 올린 직후에 목록을 다시 읽는다.
 - **대본 import:** 사이드바 하단 드롭존(.md 드래그앤드롭/클릭). `POST /api/assist/analyze` 가 고른 등급이나
-  모델로 대본을 분석해 `{title,id,description,references}` 를 추출(`assist.AnalyzeScript` — JSON 추출 프롬프트 +
-  펜스/prose 견디는 파싱, `timeoutSec` 600). 결과로 **새 초안**을 만들어 채운다. 결과는 먼저 초안 파일에
+  모델로 대본을 분석해 `{title,id,description,references}` 를 추출(`assist.AnalyzeScript` —
+  게이트웨이의 `schema` 로 모양을 고정하고 응답의 `json` 을 읽는다, `timeoutSec` 600). 결과로 **새 초안**을 만들어 채운다. 결과는 먼저 초안 파일에
   저장하고 그다음에 연다(`draft-form.mjs` 의 `saveScriptDraft`) — 초안을 만들지 못하면 열려 있던 항목은 그대로
   두고 가져오기 상태에 오류를 보여 준다.
 - **인증:** 각 CLI 의 로그인은 사용자가 터미널에서 한다. 앱과 게이트웨이는 API 키를 보관하지 않는다.

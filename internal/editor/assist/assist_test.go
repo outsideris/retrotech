@@ -182,20 +182,3 @@ func TestRunResearchAsksForWebSearchAndTheSchema(t *testing.T) {
 		t.Error("an answer without structured JSON was accepted")
 	}
 }
-
-func TestAnalyzeScriptUsesTheAnalyzeFeatureAndLimit(t *testing.T) {
-	gw := gatewaytest.New(t)
-	gw.Reply = func(llmgateway.Request) (int, string) {
-		return 200, `{"ok":true,"provider":"claude","model":"claude-opus-5-5","effort":"xhigh","tier":"deep","text":"{\"title\":\"Episode 2i Subversion\",\"id\":\"2i\",\"description\":\"요약.\",\"references\":[{\"title\":\"Subversion\",\"url\":\"https://subversion.apache.org\"}]}"}`
-	}
-	sm, meta, err := AnalyzeScript(t.Context(), gw.Client(), Choice{Tier: "deep"}, "# Episode 2i Subversion\n\n[SVN](https://subversion.apache.org)\n")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if sm.Title != "2i Subversion" || sm.ID != "2i" || len(sm.References) != 1 || sm.References[0].Title != "Subversion" || meta.Tier != "deep" {
-		t.Errorf("meta = %+v / %+v", sm, meta)
-	}
-	if got := gw.Requests()[0]; got.Feature != "analyze" || got.TimeoutSec != AnalyzeTimeoutSec || got.Tier != "deep" || !strings.Contains(got.Prompt, "https://subversion.apache.org") {
-		t.Errorf("request = %+v", got)
-	}
-}
