@@ -99,6 +99,31 @@ func TestPageTitleConvention(t *testing.T) {
 	}
 }
 
+// Search results and shared links show an episode by its own summary; the
+// listing pages, and an episode without one, by the show's.
+func TestPageDescription(t *testing.T) {
+	episode := func(description string) string {
+		return BuildEpisodePage(parser.Episode{
+			Frontmatter: parser.Frontmatter{Title: "2g", Date: "2026/03/07", Description: description},
+			ID:          "2g",
+		}, testSite)
+	}
+	cases := []struct{ name, html, want string }{
+		{"episode", episode("\"포지\" <한 곳>에서\n  협업한 역사.\n"), "&#34;포지&#34; &lt;한 곳&gt;에서 협업한 역사."},
+		{"episode without a summary", episode("\n"), siteDescription},
+		{"home", BuildHomePage(nil, testSite), siteDescription},
+		{"episodes", BuildEpisodesPage(nil, testSite), siteDescription},
+		{"404", Build404Page(testSite), siteDescription},
+	}
+	for _, c := range cases {
+		for _, attr := range []string{`name="description"`, `property="og:description"`, `name="twitter:description"`} {
+			if tag := "<meta " + attr + ` content="` + c.want + `"/>`; strings.Count(c.html, tag) != 1 {
+				t.Errorf("%s: want one %s", c.name, tag)
+			}
+		}
+	}
+}
+
 // The references list is authored as plain markdown under "#### 레퍼런스:"; the
 // builder wraps it in <div class="refs"> so no raw HTML lives in the content.
 func TestReferencesAutoWrapped(t *testing.T) {

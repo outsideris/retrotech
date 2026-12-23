@@ -13,10 +13,10 @@ import (
 // dark-mode bootstrap, the prose article container (with the shared footer
 // inside it, as the Nextra theme placed it), and the dark-mode toggle handler.
 // It reproduces the Nextra page chrome minus the Next.js runtime.
-func pageShell(title, ogTitle, articleInner string, site Site, headExtra string) string {
+func pageShell(title, ogTitle, description, articleInner string, site Site, headExtra string) string {
 	return "<!DOCTYPE html><html lang=\"ko\"><head>" +
 		darkModeInit +
-		headHTML(title, ogTitle, site, headExtra) +
+		headHTML(title, ogTitle, description, site, headExtra) +
 		"</head><body>" +
 		`<a class="skip-link" href="#content">본문 바로가기</a>` +
 		"<div id=\"app\">" +
@@ -29,11 +29,13 @@ func pageShell(title, ogTitle, articleInner string, site Site, headExtra string)
 		"</body></html>"
 }
 
-// headHTML builds the <head> contents. title/ogTitle vary per page; headExtra
-// carries page-specific head markup (e.g. an LCP image preload on the home
-// page); everything else is constant. The <!-- @analytics --> marker is
-// replaced with the GA snippet only when site.AnalyticsID is set (deploy builds).
-func headHTML(title, ogTitle string, site Site, headExtra string) string {
+// headHTML builds the <head> contents. title/ogTitle and the description (what
+// search results and shared links show) vary per page; headExtra carries
+// page-specific head markup (e.g. an LCP image preload on the home page);
+// everything else is constant. The GA snippet is added only when
+// site.AnalyticsID is set (deploy builds).
+func headHTML(title, ogTitle, description string, site Site, headExtra string) string {
+	description = html.EscapeString(description)
 	h := `<meta charset="utf-8"/>` +
 		`<meta name="viewport" content="width=device-width"/>` +
 		headExtra +
@@ -42,14 +44,14 @@ func headHTML(title, ogTitle string, site Site, headExtra string) string {
 		`<meta property="og:title" content="` + html.EscapeString(ogTitle) + `"/>` +
 		`<meta name="twitter:title" content="` + html.EscapeString(ogTitle) + `"/>` +
 		`<meta name="robots" content="follow, index"/>` +
-		`<meta name="description" content="` + siteDescription + `"/>` +
+		`<meta name="description" content="` + description + `"/>` +
 		`<meta property="og:site_name" content="` + siteName + `"/>` +
-		`<meta property="og:description" content="` + siteDescription + `"/>` +
+		`<meta property="og:description" content="` + description + `"/>` +
 		`<meta property="og:image" content="` + coverImage + `"/>` +
 		`<meta name="twitter:card" content="summary"/>` +
 		`<meta name="twitter:site" content="@outsideris"/>` +
 		`<meta name="twitter:creator" content="@outsideris"/>` +
-		`<meta name="twitter:description" content="` + siteDescription + `"/>` +
+		`<meta name="twitter:description" content="` + description + `"/>` +
 		`<meta name="twitter:image" content="` + coverImage + `"/>` +
 		`<link rel="icon" href="/favicon.ico" sizes="any"/>` +
 		`<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png"/>` +
@@ -62,6 +64,15 @@ func headHTML(title, ogTitle string, site Site, headExtra string) string {
 		skipLinkStyle +
 		analyticsTag(site.AnalyticsID)
 	return h
+}
+
+// metaDescription is the episode's own summary on one line, or the show's when
+// it has none.
+func metaDescription(ep parser.Episode) string {
+	if d := strings.Join(strings.Fields(ep.Description), " "); d != "" {
+		return d
+	}
+	return siteDescription
 }
 
 // episodeMeta is the byline row beneath an episode's <h1>: author, date, a Back

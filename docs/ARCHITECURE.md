@@ -80,7 +80,7 @@ retrotech/
   title: >                    # 멀티라인 제목 (예: "2g. VCS: SourceForge")
       2g. VCS: SourceForge
   date: 2026/03/07            # YYYY/MM/DD(0 미패딩 허용). 피드 pubDate 는 이 날짜 09:00 UTC. 잘못된 날짜는 빌드 실패
-  description: |              # 요약(여러 줄). 목록·본문 상단에 사용되는 평문 소스
+  description: |              # 요약(여러 줄). 목록과 페이지 설명(검색 결과·공유 카드)에 쓰는 평문 소스
       ...
   description2: |             # (선택) 피드에만 덧붙는 보조 설명(레퍼런스 링크·배경음악 크레딧)
       ...
