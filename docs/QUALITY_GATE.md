@@ -15,7 +15,7 @@
 | `go run ./cmd/app -repo .` | 에피소드 에디터 사이드카 단독 기동 → `http://127.0.0.1:49218/_write/`(데스크톱 앱 백엔드) |
 | `node --test internal/editor/jstest/*.test.mjs` | 에디터 화면의 규칙(편집 상태·초안 채우기). `internal/editor/assets/` 변경 시 필수 |
 | `cd desktop && npm test` | 데스크톱 앱 JS 테스트(`node --test`, 사이드카 재시작 정책 등). `desktop/` 변경 시 필수 |
-| `cd desktop && npm run dist` | 에디터 데스크톱 앱 패키징 → `dist/mac-arm64/RetroTech Editor.app`(Go 서버 동봉, 코드사이닝 없음) |
+| `cd desktop && npm run dist` | 에디터 데스크톱 앱 패키징 → `dist/mac-arm64/RetroTech Editor.app`(Go 서버 동봉, 로컬 개발 인증서로 서명, 공증 없음) |
 
 > 별도 lint/format 도구는 두지 않는다(`go vet` + `gofmt` 관례). 사이트 빌드용 npm 스크립트는 없다(에디터 앱의 `desktop/` 만 npm 사용). Lighthouse CI 는 개발/CI 전용(`npx`)이라 산출물 의존성에 영향 없다.
 >
@@ -53,6 +53,7 @@
 
 ## 마지막 검토
 
+- **2026-12-23 (버전 갱신):** CI 의 Go 는 `go.mod` 를 따르고 Node 는 두 잡 모두 26 이다. Lighthouse 는 Node 26 에서 세 페이지 모두 접근성·SEO·모범 사례 100 으로 통과했다. 그동안 CI 가 올리지 못하던 Lighthouse 보고서(`lighthouse-report`)는 숨김 폴더 옵션을 켜서 고쳤다. **Electron 의 주 버전을 올리면** 창 닫기·종료·새로 고침·폴더 변경을 실제 창에서 확인한다(TESTS.md "미검증 영역").
 - **2026-12-23 (피드 테스트 분리):** 피드 골든을 고정 예제의 형식 검사로 바꾸고, 실제 회차는 발행된 회차의 guid/enclosure/pubDate 만 기록(`published-items.tsv`)과 대조한다. **새 에피소드를 올릴 때 골든을 갱신하던 절차는 없어졌다**(아래 2026-08-08 항목은 이력이다).
 - **2026-12-23 (에디터 저장 유실·출처 검사):** 에디터 화면의 규칙을 `jstest` 로 검증하고 CI 에 JS 테스트를 넣었다. 에디터 화면이나 `desktop/main.js` 의 닫기 처리를 바꾸면 TESTS.md "미검증 영역" 의 방법으로 저장소 사본에서 확인한다.
 - **2026-11-29 (llm-gateway 전환):** 에디터 Assist·대본 분석·조사 리더의 AI 호출을 llm-gateway 로 옮겼다. 앱에 모델 목록이 없으므로 **CLI 업그레이드 때 카탈로그를 갱신하던 절차는 없어졌다**(아래 2026-09~10 항목은 이력이다). 대신 게이트웨이 호출 계약(요청 필드·오류 처리)을 바꾸면 실행 중인 게이트웨이로 짧게 확인한다: `GET /_write/api/assist/models`, `POST /_write/api/assist/run` 을 등급 하나와 제공자별 직접 선택 하나로, 대본 분석 하나, 조사 리더는 보고서 사본에서 한 건. 단위 테스트는 가짜 게이트웨이(`internal/llmgateway/gatewaytest`)만 쓰고, `newTestServer` 는 아무도 듣지 않는 소켓을 써서 실제 게이트웨이에 닿지 않는다. `internal/llmgateway` 는 게이트웨이 USAGE.md 의 복사본이라 고치지 않고, 안내가 바뀌면 다시 복사한다.

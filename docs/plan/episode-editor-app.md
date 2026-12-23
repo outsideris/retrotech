@@ -203,7 +203,7 @@ go run ./cmd/app -repo .          # 사이드카 단독 기동 → http://127.0.
 cd desktop
 npm install
 npm start                         # build:server + electron .(개발 실행)
-npm run dist                      # → dist/mac-arm64/RetroTech Editor.app (코드사이닝 없음)
+npm run dist                      # → dist/mac-arm64/RetroTech Editor.app (로컬 개발 인증서로 서명, 공증 없음)
 ```
 
 ## 테스트 (상세: [TESTS.md](../TESTS.md))

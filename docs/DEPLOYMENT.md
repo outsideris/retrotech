@@ -19,7 +19,7 @@
 | 출력 디렉터리 | `dist` | `cmd/build` 가 `dist/` 에 생성 |
 | `ANALYTICS_ID` (환경변수, 프로덕션) | GA4 측정 ID(예 `G-PVJ12C7HR6`) | 설정 시에만 GA 스니펫을 주입. 미설정(프리뷰/로컬/CI)이면 분석 코드 미포함 |
 
-> **Go 버전:** Cloudflare Pages 가 `go.mod` 의 `go` 지시자에서 버전을 자동 감지하므로 `GO_VERSION` 환경변수는 **보통 불필요**하다(같은 패턴의 `blog.outsider.ne.kr` 도 미설정으로 빌드된다). 빌드가 Go 버전 문제로 실패할 때만 `GO_VERSION` 으로 고정한다.
+> **Go 버전:** `go.mod` 의 `go` 줄 하나로 정한다. 빌드 이미지의 기본 Go 가 그보다 낮으면(v3 이미지는 1.24.3) Go 가 그 버전을 스스로 내려받아 빌드하므로 `GO_VERSION` 환경변수는 **보통 불필요**하다(같은 패턴의 `blog.outsider.ne.kr` 도 미설정으로 빌드된다). 빌드가 Go 버전 문제로 실패할 때만 `GO_VERSION` 으로 고정한다.
 
 ## 배포 알림 → Chime
 

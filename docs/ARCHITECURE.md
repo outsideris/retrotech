@@ -17,7 +17,7 @@
 
 | 영역 | 사용 기술 | 비고 |
 | --- | --- | --- |
-| 언어/런타임 | Go | `go.mod` 의 `go 1.26.2` |
+| 언어/런타임 | Go | 버전은 `go.mod` 의 `go` 줄 하나로 정한다. CI 와 Cloudflare 도 그 버전을 쓴다 |
 | 마크다운 | `github.com/yuin/goldmark` (+ GFM 확장) | 외부 의존성 0인 단일 모듈 |
 | 프론트매터 | `gopkg.in/yaml.v3` | |
 | 템플릿/HTML | 문자열 빌드 + `html` 표준 라이브러리 | 정밀한 출력 제어 |
@@ -210,7 +210,7 @@ go run ./cmd/build
 - **`desktop/`** — Electron 래퍼. `main.js` 가 repo 폴더 결정(env→config.json→네이티브 picker) → 서버
   spawn → `http://127.0.0.1:<port>/_write/` 로드. electron-builder 가 Go 바이너리를 `extraResources`
   로 `.app` 에 동봉(server-bin→editor-server). `npm run dist` → `RetroTech Editor.app`(arm64,
-  코드사이닝 없음). 빌드 산출물(node_modules·dist·server-bin)은 gitignore. **주의:** asar 에 들어갈
+  로컬 개발 인증서로 서명, 공증 없음). 빌드 산출물(node_modules·dist·server-bin)은 gitignore. **주의:** asar 에 들어갈
   파일은 `package.json` 의 build.files **화이트리스트**로 지정한다 — `desktop/` 에 새 JS 파일을 추가하면
   여기에도 추가해야 한다(누락 시 패키징 앱이 시작 require 에서 죽는다; 2026-08-01 worklog 참고).
   저장하지 않은 변경이 있으면 페이지가 `beforeunload` 로 닫기를 거부하는데, Electron 은 그때 아무 말 없이

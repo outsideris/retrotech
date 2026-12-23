@@ -1,6 +1,6 @@
 module github.com/outsideris/retrotech
 
-go 1.26.2
+go 1.26.8
 
 require (
 	github.com/yuin/goldmark v1.8.2

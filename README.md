@@ -57,7 +57,7 @@ go run ./cmd/app -repo .          # 사이드카만 기동 → http://127.0.0.1:
 cd desktop
 npm install
 npm start                         # 개발 실행(서버 빌드 + Electron 창)
-npm run dist                      # 패키징 → dist/mac-arm64/RetroTech Editor.app (코드사이닝 없음 — 우클릭 열기)
+npm run dist                      # 패키징 → dist/mac-arm64/RetroTech Editor.app (로컬 개발 인증서로 서명, 공증 없음)
 ```
 
 - 폼으로 메타데이터·구독 뱃지·레퍼런스를 편집하고, 오디오 드롭존에 로컬 mp3 를 끌어놓으면(또는 클릭
