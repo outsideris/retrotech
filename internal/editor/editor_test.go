@@ -8,12 +8,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/outsideris/retrotech/internal/editor/assist"
 	"github.com/outsideris/retrotech/internal/llmgateway"
 	"github.com/outsideris/retrotech/internal/llmgateway/gatewaytest"
+	"github.com/outsideris/retrotech/internal/parser"
 )
 
 // newTestServer starts the editor over a temp repo seeded with the directories
@@ -194,6 +196,73 @@ func TestAPIDerivedDescription(t *testing.T) {
 	json.Unmarshal(body, &got)
 	if want := "새로운 도입부.\n"; got.Description != want {
 		t.Errorf("stale client description leaked through: %q, want %q", got.Description, want)
+	}
+}
+
+// TestSaveWithoutChaptersKeepsThem: the UI has no chapter field, so what it
+// sends back never mentions them. That must not delete the episode's chapters
+// — it silently dropped all nine of 2i's, which would have taken them out of
+// every subscriber's feed on the next deploy. An empty list is a deliberate
+// "no chapters" and does clear them.
+func TestSaveWithoutChaptersKeepsThem(t *testing.T) {
+	srv, repo := newTestServer(t)
+	chapters := []parser.Chapter{{Start: "00:00", Title: "인트로"}, {Start: "02:41", Title: "본론"}}
+	form := EpisodeForm{
+		ID: "9z", Title: "9z. Test", Date: "2026/09/20", Duration: "10:00",
+		EnclosureURL: "https://retrotech-episodes.outsider.dev/9z.mp3",
+		Structured:   true, Intro: "intro", Chapters: chapters,
+	}
+	if err := NewStore(filepath.Join(repo, "content", "episodes")).Create(form); err != nil {
+		t.Fatal(err)
+	}
+
+	// fromUI is a loaded form as app.js sends it back: no "chapters" key.
+	fromUI := func(path string) map[string]any {
+		t.Helper()
+		resp, body := do(t, srv, "GET", path, nil)
+		mustStatus(t, resp, http.StatusOK)
+		var m map[string]any
+		if err := json.Unmarshal(body, &m); err != nil {
+			t.Fatal(err)
+		}
+		delete(m, "chapters")
+		delete(m, "feedDescription")
+		return m
+	}
+	save := func(path string, m map[string]any) []parser.Chapter {
+		t.Helper()
+		resp, body := do(t, srv, "PUT", path, m)
+		mustStatus(t, resp, http.StatusOK)
+		var got EpisodeForm
+		if err := json.Unmarshal(body, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got.Chapters
+	}
+
+	const episode = "/_write/api/episodes/9z"
+	edited := fromUI(episode)
+	edited["title"] = "9z. VCS: Test"
+	if got := save(episode, edited); !reflect.DeepEqual(got, chapters) {
+		t.Errorf("a title edit changed the chapters: got %#v, want %#v", got, chapters)
+	}
+	edited["chapters"] = []any{}
+	if got := save(episode, edited); len(got) != 0 {
+		t.Errorf("an empty list should clear the chapters, got %#v", got)
+	}
+
+	// The same goes for a draft, up to and including publishing it.
+	drafts := NewDraftStore(filepath.Join(repo, "content", "drafts"))
+	slug, draft, err := drafts.Create()
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft.ID, draft.Title, draft.Chapters = "9y", "9y. Draft", chapters
+	if err := drafts.Save(slug, draft); err != nil {
+		t.Fatal(err)
+	}
+	if got := save("/_write/api/drafts/"+slug, fromUI("/_write/api/drafts/"+slug)); !reflect.DeepEqual(got, chapters) {
+		t.Errorf("auto-saving a draft changed its chapters: got %#v, want %#v", got, chapters)
 	}
 }
 

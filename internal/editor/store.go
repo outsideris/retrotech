@@ -108,6 +108,10 @@ func (s *Store) Create(f EpisodeForm) error {
 // unchanged intro keeps the stored description byte-exact (legacy episodes wrap
 // their description differently from their intro, and rewriting it would churn
 // the RSS feed on an unrelated edit), while a changed intro re-derives it.
+//
+// A caller that sends no chapters keeps the stored ones: the UI has no chapter
+// field, so a save from it must not read as "delete them" (2i lost all nine
+// that way). An explicit empty list still clears them.
 func (s *Store) Update(id string, f EpisodeForm) error {
 	p, err := s.path(id)
 	if err != nil {
@@ -121,6 +125,9 @@ func (s *Store) Update(id string, f EpisodeForm) error {
 	}
 	f.ID = id
 	cur, curErr := s.Get(id)
+	if curErr == nil && f.Chapters == nil {
+		f.Chapters = cur.Chapters
+	}
 	if f.Structured {
 		if curErr == nil && cur.Structured && cur.Intro == f.Intro {
 			f.Description = cur.Description

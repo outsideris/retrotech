@@ -179,10 +179,15 @@ func (ds *DraftStore) Get(slug string) (EpisodeForm, error) {
 // ErrNotFound so a stale tab can't resurrect a published/deleted draft. A
 // structured draft's description is derived from its intro, and the feed HTML
 // from both description fields (see derive.go) — drafts are always new content,
-// so there are no legacy bytes to preserve.
+// so there are no legacy bytes to preserve. Chapters the caller does not send
+// stay as stored, as in Store.Update.
 func (ds *DraftStore) Save(slug string, form EpisodeForm) error {
-	if _, err := ds.read(slug); err != nil {
+	cur, err := ds.read(slug)
+	if err != nil {
 		return err
+	}
+	if form.Chapters == nil {
+		form.Chapters = cur.Form.Chapters
 	}
 	if form.Structured {
 		form.Description = deriveDescription(form.Intro)
