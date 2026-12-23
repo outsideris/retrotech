@@ -30,6 +30,11 @@ try {
  assert.equal(await page.locator('.research-addition script').count(),0);
  assert.deepEqual(await page.locator('[data-research-anchor]').evaluateAll(ns=>ns.map(n=>n.innerHTML)),original);
  await page.locator('.research-addition').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(shots,'desktop.png')});
+ // The page refreshes every 4 seconds. Text selected in an answer and the keyboard focus survive it.
+ await page.locator('.research-message .answer p').selectText();await page.locator('.message-actions button').last().focus();
+ const kept=()=>page.evaluate(()=>[String(getSelection()),document.activeElement.textContent]);
+ assert.deepEqual(await kept(),['Summary','이어서 질문']);
+ await page.waitForTimeout(4500);assert.deepEqual(await kept(),['Summary','이어서 질문']);
  await page.locator('[data-tab="additions"]').click();await page.getByRole('button',{name:'본문에서 숨기기',exact:true}).click();
  await page.waitForFunction(()=>!document.querySelector('.research-addition'));
  await page.reload();await page.getByRole('tab',{name:'추가 내용',exact:true}).click();
@@ -69,5 +74,5 @@ try {
  await mobile.locator('#research-toggle').click();await mobile.screenshot({path:path.join(shots,'mobile.png')});
  assert.equal(await mobile.locator('#research-send').isVisible(),true);
  await mobile.setViewportSize({width:320,height:740});assert.equal(await mobile.locator('body').evaluate(n=>n.scrollWidth>innerWidth),false);
- assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,originalParagraphs:original.length,checks:['file-origin CORS','no navigation/new window','disconnect/reconnect/draft preservation','anchor','submit','scroll preservation','escaped correction','hide/restore/reload','reviewed skill update','offline','print','mobile'],shots}));
+ assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,originalParagraphs:original.length,checks:['file-origin CORS','no navigation/new window','disconnect/reconnect/draft preservation','anchor','submit','scroll preservation','selection and focus survive refresh','escaped correction','hide/restore/reload','reviewed skill update','offline','print','mobile'],shots}));
 }finally{await browser.close();}

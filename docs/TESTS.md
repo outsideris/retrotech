@@ -72,7 +72,7 @@ cd desktop && npm test   # 데스크톱 앱(Electron 메인 프로세스) JS 테
 ## 로컬 조사 리더 (2026-09-16)
 
 - `internal/research/research_test.go`: 문단 위치별 HTML/Markdown 삽입, 원문 보존, 정정·이스케이프, 숨김/복원/재시작, 외부 변경 충돌, 상태 저장 실패의 출력 복구, 결과 스키마·출처 검증, HTTP Host/Origin/경로 제한, 비동기 완료·취소·동시 요청 제한, 명시적 스킬 반영·중복 방지. **모델 선택**(`TestModelChoiceReachesTheRunner`, 2026-11-29): 등급이나 모델·effort 가 그대로 실행기에 가고, 모양이 틀린 선택(등급+모델, 등급+effort, 모델 없는 provider·effort, 빈 선택)은 400 이다. 저장되는 추가 조사는 **실제로 답한 모델·effort** 를 HTML 과 Markdown 에 남긴다. `TestModelsEndpoint`: `GET /api/models` 가 목록을, 게이트웨이가 꺼져 있으면 503 과 안내를 준다. `TestGatewayRunner`: 기본 실행기가 가짜 게이트웨이에 `feature: research`·`web: search`·결과 스키마·900초·등급을 보내고 JSON 결과와 답한 모델을 받으며, 게이트웨이 오류는 `message — hint` 로 실패 사유가 된다. **게이트웨이 이전 기록**(`TestPreGatewayHistoryStaysUsable`): `gpt-6-sol` 로 저장된 완료 조사가 재시작 후에도 그 모델명으로 렌더되고, 그 조사의 후속 질문을 등급으로 받는다. `TestPanelMenuIdsAreWiredUp`: 메뉴 id 가 `panel.html` 과 `workbench.js` 양쪽에 있고 정적 모델 목록이 돌아오지 않는다. **스킬 없음**(`TestMissingSkillStopsTheReader`, 2026-10-31): 스킬 폴더가 없거나, 링크가 끊겼거나, 폴더에 `SKILL.md`가 없거나, `SKILL.md`가 폴더이면 `NewStore`가 `ErrSkillMissing`과 그 경로로 멈추고, 스킬 폴더를 가리키는 링크는 받는다. 확인을 끄는 변이와 일반 파일 확인만 끄는 변이를 모두 잡는다.
-- `internal/research/browser_test.go` + `scripts/test-research-browser.mjs`: 선택 실행하는 Chrome 통합 검사. 실제 arch/Bazaar 보고서의 사본을 사용하고, 조사 결과만 결정적인 fixture로 주입한다. 기존 119개 문단 보존, 위치 선택·전송·읽던 위치 유지·정정, 숨김/복원/새로고침, 임시 스킬 반영, 오프라인·인쇄·390/320px를 검증한다.
+- `internal/research/browser_test.go` + `scripts/test-research-browser.mjs`: 선택 실행하는 Chrome 통합 검사. 실제 arch/Bazaar 보고서의 사본을 사용하고, 조사 결과만 결정적인 fixture로 주입한다. 기존 119개 문단 보존, 위치 선택·전송·읽던 위치 유지·정정, 답변에서 고른 글자와 키보드 초점이 4초마다의 상태 확인 뒤에도 남는지, 숨김/복원/새로고침, 임시 스킬 반영, 오프라인·인쇄·390/320px를 검증한다.
 
 ```sh
 go test -race ./internal/research ./internal/editor/...

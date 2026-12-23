@@ -5,7 +5,7 @@
   const key = `retrotech-research:${config.reportId}`;
   const load = () => { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; } };
   let saved = load(), anchors = [], jobs = [], selected = saved.anchorId || '', parentId = '', active = null;
-  let timer, busy = false, additionSignature = '', ruleSignature = '', initialized = false, connected = false, refreshing = false;
+  let timer, busy = false, messageSignature = '', additionSignature = '', ruleSignature = '', initialized = false, connected = false, refreshing = false;
   let catalog = null, loadingModels = false, catalogJSON = '', modelsLoadedAt = 0;
   const canSend = () => connected && !busy && !active && !!catalog;
   const rules = new Map();
@@ -138,6 +138,11 @@
     const box = $('research-messages'), previousScroll = box.scrollTop;
     const a = anchors.find(a => a.id === selected);
     const visible = jobs.filter(j => $('research-all-chats').checked || j.chapterId === a?.chapterId);
+    // refresh() comes by every few seconds. Redrawing the same messages would
+    // drop the text selected in an answer and the keyboard focus.
+    const signature = JSON.stringify([catalogJSON, visible]);
+    if (signature === messageSignature) return;
+    messageSignature = signature;
     box.replaceChildren();
     if (!visible.length) box.append(el('p','이 장면에서 궁금한 것을 물어보세요. 답변과 원문 출처가 본문 옆에 쌓입니다.','research-empty'));
     for (const j of visible) {
