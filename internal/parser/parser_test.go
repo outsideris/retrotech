@@ -155,6 +155,29 @@ func TestLoadEpisodeRejectsBadChapters(t *testing.T) {
 	}
 }
 
+// A date the feed cannot use must fail the load too: it used to build, with an
+// empty <pubDate> and a sitemap entry from the year 1.
+func TestLoadEpisodeChecksTheDate(t *testing.T) {
+	load := func(line string) error {
+		path := filepath.Join(t.TempDir(), "2j.md")
+		if err := os.WriteFile(path, []byte("---\ntitle: x\n"+line+"---\nbody"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		_, err := LoadEpisode(path)
+		return err
+	}
+	for _, line := range []string{"", "date:\n", "date: 2026/13/45\n", "date: 2026-09-20\n", "date: 20 September 2026\n"} {
+		if err := load(line); err == nil || !strings.Contains(err.Error(), "2j.md") {
+			t.Errorf("%q: got %v, want an error naming the file", line, err)
+		}
+	}
+	for _, line := range []string{"date: 2026/09/20\n", "date: 2024/9/18\n", "date: \"2026/09/20\"\n"} {
+		if err := load(line); err != nil {
+			t.Errorf("%q: %v", line, err)
+		}
+	}
+}
+
 func TestLoadEpisodesOrderAndSkip(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, date string) {

@@ -79,7 +79,7 @@ retrotech/
   ---
   title: >                    # 멀티라인 제목 (예: "2g. VCS: SourceForge")
       2g. VCS: SourceForge
-  date: 2026/03/07            # YYYY/MM/DD(0 미패딩 허용). 피드 pubDate 는 이 날짜 09:00 UTC
+  date: 2026/03/07            # YYYY/MM/DD(0 미패딩 허용). 피드 pubDate 는 이 날짜 09:00 UTC. 잘못된 날짜는 빌드 실패
   description: |              # 요약(여러 줄). 목록·본문 상단에 사용되는 평문 소스
       ...
   description2: |             # (선택) 피드에만 덧붙는 보조 설명(레퍼런스 링크·배경음악 크레딧)
@@ -173,7 +173,8 @@ go run ./cmd/build
   동일하다(`TestComposedEpisodesProduceIdenticalFeed`). 기존 파일 저장 시 프론트매터 스타일만 1회 정규화(값·피드 불변, 테스트로 증명). 구조화
   회차의 `description` 은 클라이언트 값이 아니라 서버가 도입부에서 파생한다 — 단, `Update` 는 도입부
   미변경 시 저장된 description 바이트를 보존해 옛 회차 저장이 피드를 바꾸지 않는다. 폼에 입력란이 없는
-  `chapters` 는 저장 요청에 없으면 파일의 값을 그대로 둔다(빈 목록을 명시해야 지워진다).
+  `chapters` 는 저장 요청에 없으면 파일의 값을 그대로 둔다(빈 목록을 명시해야 지워진다). 지금 파일을 읽을 수
+  없으면(손으로 고치다 형식이 깨진 경우) 덮어쓰지 않고 오류를 낸다.
 - **초안→발행:** "새 에피소드"는 `content/drafts/<slug>.json`(폼 전체) 초안을 만들고 자동 저장한다.
   사이트 빌드/피드는 `content/episodes` 만 읽어 초안은 비공개; **발행** 시 폼을 `content/episodes/<id>.md`
   로 합성하고 초안을 지운다(발행 날짜 스탬프). `content/drafts/` 는 gitignore. 작성자는 프론트매터에

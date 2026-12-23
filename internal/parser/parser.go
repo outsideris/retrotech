@@ -110,7 +110,7 @@ type Frontmatter struct {
 }
 
 // ParsedDate parses the source "YYYY/MM/DD" date for ordering. An unparseable
-// date yields the zero time (sorts last).
+// date yields the zero time (sorts last); LoadEpisode refuses such a file.
 func (f Frontmatter) ParsedDate() time.Time {
 	t, err := time.Parse(dateLayout, strings.TrimSpace(f.Date))
 	if err != nil {
@@ -156,8 +156,12 @@ func LoadEpisode(path string) (Episode, error) {
 		return Episode{}, fmt.Errorf("parsing frontmatter in %s: %w", path, err)
 	}
 
-	// A malformed chapter should fail the build here, with the file named,
-	// rather than surface later as a broken chapters JSON or feed entry.
+	// A malformed date or chapter should fail the build here, with the file
+	// named, rather than surface later as an empty pubDate in the feed or a
+	// broken chapters JSON.
+	if fm.ParsedDate().IsZero() {
+		return Episode{}, fmt.Errorf("%s: invalid date %q: want YYYY/MM/DD", path, fm.Date)
+	}
 	for i, ch := range fm.Chapters {
 		if strings.TrimSpace(ch.Title) == "" {
 			return Episode{}, fmt.Errorf("%s: chapter %d: empty title", path, i+1)

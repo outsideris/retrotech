@@ -118,6 +118,30 @@ func TestUpdateIgnoresBodyID(t *testing.T) {
 	}
 }
 
+// A file edited by hand into something the parser refuses is not saved over: the
+// form does not carry all of it (chapters, for one), so that would lose it.
+func TestUpdateLeavesAnUnreadableFileAlone(t *testing.T) {
+	s := NewStore(t.TempDir())
+	if err := s.Create(sampleForm()); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(s.dir, "9z.md")
+	good, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := strings.Replace(string(good), "2026/06/21", "2026/06/31", 1)
+	if err := os.WriteFile(path, []byte(bad), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Update("9z", sampleForm()); err == nil || !strings.Contains(err.Error(), "9z.md") {
+		t.Errorf("update: got %v, want an error naming the file", err)
+	}
+	if after, _ := os.ReadFile(path); string(after) != bad {
+		t.Error("the file was changed")
+	}
+}
+
 // TestStoreDerivesDescriptionFromIntro: for structured forms the description is
 // never the caller's — Create derives it from the intro with links stripped.
 func TestStoreDerivesDescriptionFromIntro(t *testing.T) {

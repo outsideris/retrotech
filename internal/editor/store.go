@@ -102,7 +102,8 @@ func (s *Store) Create(f EpisodeForm) error {
 
 // Update overwrites an existing episode in place. The id is taken from the path,
 // not the body, so the URL/guid can't change by accident; a missing file is
-// ErrNotFound.
+// ErrNotFound. A file that no longer parses is left alone: what the form does
+// not carry comes from it.
 //
 // For a structured form the description follows the intro, not the caller: an
 // unchanged intro keeps the stored description byte-exact (legacy episodes wrap
@@ -117,19 +118,16 @@ func (s *Store) Update(id string, f EpisodeForm) error {
 	if err != nil {
 		return err
 	}
-	if _, err := os.Stat(p); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return ErrNotFound
-		}
+	cur, err := s.Get(id)
+	if err != nil {
 		return err
 	}
 	f.ID = id
-	cur, curErr := s.Get(id)
-	if curErr == nil && f.Chapters == nil {
+	if f.Chapters == nil {
 		f.Chapters = cur.Chapters
 	}
 	if f.Structured {
-		if curErr == nil && cur.Structured && cur.Intro == f.Intro {
+		if cur.Structured && cur.Intro == f.Intro {
 			f.Description = cur.Description
 		} else {
 			f.Description = deriveDescription(f.Intro)
@@ -139,7 +137,7 @@ func (s *Store) Update(id string, f EpisodeForm) error {
 	// untouched the stored value stands (an episode written before the field
 	// existed keeps having none, so an unrelated edit can't churn the feed),
 	// and any change to either field regenerates it.
-	if curErr == nil && cur.Description == f.Description && cur.Description2 == f.Description2 {
+	if cur.Description == f.Description && cur.Description2 == f.Description2 {
 		f.FeedDescription = cur.FeedDescription
 	} else {
 		f.FeedDescription = deriveFeedDescription(f.Description, f.Description2)
