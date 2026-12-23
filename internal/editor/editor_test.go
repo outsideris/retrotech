@@ -310,6 +310,64 @@ func TestAPIPreviewRendersEpisode(t *testing.T) {
 	}
 }
 
+// TestRefusesOtherWebsites sends what a page on another site could make the
+// author's browser send, and what the editor's own page and plain tools send.
+func TestRefusesOtherWebsites(t *testing.T) {
+	srv, repo := newTestServer(t)
+	drafts := func() int {
+		files, _ := filepath.Glob(filepath.Join(repo, "content", "drafts", "*.json"))
+		return len(files)
+	}
+	port := srv.URL[strings.LastIndex(srv.URL, ":"):]
+	for _, c := range []struct {
+		name, method, path, host string
+		header                   map[string]string
+		want                     int
+	}{
+		{"another site posts", "POST", "/_write/api/drafts", "",
+			map[string]string{"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"}, http.StatusForbidden},
+		{"another site posts from an old browser", "POST", "/_write/api/drafts", "",
+			map[string]string{"Origin": "https://evil.example"}, http.StatusForbidden},
+		{"a sandboxed page posts", "POST", "/_write/api/drafts", "",
+			map[string]string{"Origin": "null", "Sec-Fetch-Site": "cross-site"}, http.StatusForbidden},
+		{"another local server posts", "POST", "/_write/api/drafts", "",
+			map[string]string{"Origin": "http://127.0.0.1:3000", "Sec-Fetch-Site": "same-site"}, http.StatusForbidden},
+		{"a name that resolves here reads", "GET", "/_write/api/drafts", "evil.example" + port,
+			map[string]string{"Sec-Fetch-Site": "same-origin"}, http.StatusForbidden},
+		{"a name that resolves here posts", "POST", "/_write/api/drafts", "evil.example" + port,
+			map[string]string{"Origin": "http://evil.example" + port, "Sec-Fetch-Site": "same-origin"}, http.StatusForbidden},
+
+		{"the editor page reads", "GET", "/_write/api/drafts", "",
+			map[string]string{"Sec-Fetch-Site": "same-origin"}, http.StatusOK},
+		{"the editor page posts", "POST", "/_write/api/drafts", "",
+			map[string]string{"Origin": srv.URL, "Sec-Fetch-Site": "same-origin"}, http.StatusCreated},
+		{"the editor page posts, opened as localhost", "POST", "/_write/api/drafts", "localhost" + port,
+			map[string]string{"Origin": "http://localhost" + port, "Sec-Fetch-Site": "same-origin"}, http.StatusCreated},
+		{"curl posts", "POST", "/_write/api/drafts", "", nil, http.StatusCreated},
+	} {
+		before := drafts()
+		req, err := http.NewRequest(c.method, srv.URL+c.path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Host = c.host // empty means the address in the URL
+		for k, v := range c.header {
+			req.Header.Set(k, v)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != c.want {
+			t.Errorf("%s: status %d, want %d", c.name, resp.StatusCode, c.want)
+		}
+		if made := drafts() - before; (made == 1) != (c.want == http.StatusCreated) {
+			t.Errorf("%s: made %d drafts", c.name, made)
+		}
+	}
+}
+
 func TestServesUIAndPublicAssets(t *testing.T) {
 	srv, _ := newTestServer(t)
 
@@ -325,6 +383,15 @@ func TestServesUIAndPublicAssets(t *testing.T) {
 	// cache on the fixed loopback origin.
 	if cc := resp.Header.Get("Cache-Control"); cc != "no-store" {
 		t.Errorf("app.js Cache-Control = %q, want no-store", cc)
+	}
+	// app.js imports these; a browser refuses a module that is not served as
+	// JavaScript, and then nothing on the page works.
+	for _, name := range []string{"draft-form.mjs", "edit-session.mjs"} {
+		resp, _ = do(t, srv, "GET", "/_write/"+name, nil)
+		mustStatus(t, resp, http.StatusOK)
+		if ct := resp.Header.Get("Content-Type"); !strings.Contains(ct, "javascript") {
+			t.Errorf("%s Content-Type = %q, want JavaScript", name, ct)
+		}
 	}
 
 	// public/ asset, used by preview pages.

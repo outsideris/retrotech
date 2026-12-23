@@ -20,6 +20,12 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
       - run: go run ./cmd/build
+      # The editor page's rules and the desktop shell's restart policy. They need
+      # no packages, only a current Node.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+      - run: node --test internal/editor/jstest/*.test.mjs desktop/*.test.js
 
   # Real Lighthouse audit of the built site. The Go tests above guard the
   # accessibility/performance *markup* deterministically; this confirms the

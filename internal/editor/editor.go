@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -116,7 +117,26 @@ func (e *Editor) Handler() http.Handler {
 	// constant across launches).
 	mux.Handle("GET /_write/", noStore(http.StripPrefix("/_write", http.FileServerFS(e.assets))))
 	mux.HandleFunc("/", e.handleRoot)
-	return mux
+	return ownPagesOnly(mux)
+}
+
+// ownPagesOnly refuses requests made by other websites. Listening on loopback
+// does not keep them out: the author's browser runs on this Mac too, and any
+// page open in it can send requests here. Without the origin check such a page
+// could create or publish drafts (a cross-origin POST needs no permission to be
+// sent). One whose domain name resolves to 127.0.0.1 is same-origin to the
+// browser and could read the drafts as well, but it still names its own domain
+// as the Host.
+func ownPagesOnly(h http.Handler) http.Handler {
+	h = http.NewCrossOriginProtection().Handler(h)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch (&url.URL{Host: r.Host}).Hostname() {
+		case "127.0.0.1", "localhost":
+			h.ServeHTTP(w, r)
+		default:
+			writeError(w, http.StatusForbidden, "이 주소로는 에디터를 열 수 없습니다: "+r.Host)
+		}
+	})
 }
 
 // noStore marks a handler's responses uncacheable.

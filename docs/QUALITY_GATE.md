@@ -13,12 +13,13 @@
 | `go build ./...` | 컴파일 확인 |
 | `npx @lhci/cli@0.14.x autorun` | **Lighthouse CI**: `cmd/serve` 자동 기동 → `/`·`/episodes`·에피소드 감사. 설정 `.lighthouserc.json` |
 | `go run ./cmd/app -repo .` | 에피소드 에디터 사이드카 단독 기동 → `http://127.0.0.1:49218/_write/`(데스크톱 앱 백엔드) |
+| `node --test internal/editor/jstest/*.test.mjs` | 에디터 화면의 규칙(편집 상태·초안 채우기). `internal/editor/assets/` 변경 시 필수 |
 | `cd desktop && npm test` | 데스크톱 앱 JS 테스트(`node --test`, 사이드카 재시작 정책 등). `desktop/` 변경 시 필수 |
 | `cd desktop && npm run dist` | 에디터 데스크톱 앱 패키징 → `dist/mac-arm64/RetroTech Editor.app`(Go 서버 동봉, 코드사이닝 없음) |
 
 > 별도 lint/format 도구는 두지 않는다(`go vet` + `gofmt` 관례). 사이트 빌드용 npm 스크립트는 없다(에디터 앱의 `desktop/` 만 npm 사용). Lighthouse CI 는 개발/CI 전용(`npx`)이라 산출물 의존성에 영향 없다.
 >
-> **CI:** GitHub Actions(`.github/workflows/ci.yml`) 가 push(main)/PR 마다 두 잡을 실행한다. ① `test`: `go vet`·`go test`·`go run ./cmd/build`(피드 골든·접근성/성능 불변식·빌드). ② `lighthouse`: 빌드 후 Lighthouse 감사 — **접근성/SEO/Best-Practices=100 은 하드 게이트**(위반 시 실패), 성능·CLS 는 경고(localhost 절대 타이밍은 비대표적이라). 접근성/성능 검증은 [PERFORMANCE.md](./PERFORMANCE.md) 참고.
+> **CI:** GitHub Actions(`.github/workflows/ci.yml`) 가 push(main)/PR 마다 두 잡을 실행한다. ① `test`: `go vet`·`go test`·`go run ./cmd/build`(피드 골든·접근성/성능 불변식·빌드)와 에디터·데스크톱 JS 테스트. ② `lighthouse`: 빌드 후 Lighthouse 감사 — **접근성/SEO/Best-Practices=100 은 하드 게이트**(위반 시 실패), 성능·CLS 는 경고(localhost 절대 타이밍은 비대표적이라). 접근성/성능 검증은 [PERFORMANCE.md](./PERFORMANCE.md) 참고.
 
 ## 필수 확인 항목
 
@@ -40,7 +41,7 @@
 
 - **운영 호스트 설정(압축·캐시 헤더·HTTPS):** 로컬 정적 서버로는 검증 불가. 호스트에서 별도 확인.
 - **GA4 주입:** `ANALYTICS_ID` 미설정 시 분석 코드 미포함 — 로컬/CI 빌드는 의도적으로 GA-free.
-- **에디터 앱:** 데이터/HTTP 계층은 `go test ./...`(`internal/editor`)로 검증된다. **GUI 픽셀 렌더**는 디스플레이/Electron 헤드리스 제약으로 자동 검증 대상이 아니다 — 변경 시 `cd desktop && npm start`(또는 `.app`)로 수동 확인. 에디터는 사이트 빌드(`cmd/build`)에 포함되지 않아 위 사이트 게이트에 영향 없다.
+- **에디터 앱:** 데이터/HTTP 계층은 `go test ./...`(`internal/editor`), 저장·이동 규칙은 `node --test internal/editor/jstest/*.test.mjs` 로 검증된다. **GUI 픽셀 렌더**는 디스플레이/Electron 헤드리스 제약으로 자동 검증 대상이 아니다 — 변경 시 `cd desktop && npm start`(또는 `.app`)로 수동 확인. 에디터는 사이트 빌드(`cmd/build`)에 포함되지 않아 위 사이트 게이트에 영향 없다.
 
 ## 커밋 전 체크
 
@@ -53,6 +54,7 @@
 ## 마지막 검토
 
 - **2026-12-23 (피드 테스트 분리):** 피드 골든을 고정 예제의 형식 검사로 바꾸고, 실제 회차는 발행된 회차의 guid/enclosure/pubDate 만 기록(`published-items.tsv`)과 대조한다. **새 에피소드를 올릴 때 골든을 갱신하던 절차는 없어졌다**(아래 2026-08-08 항목은 이력이다).
+- **2026-12-23 (에디터 저장 유실·출처 검사):** 에디터 화면의 규칙을 `jstest` 로 검증하고 CI 에 JS 테스트를 넣었다. 에디터 화면이나 `desktop/main.js` 의 닫기 처리를 바꾸면 TESTS.md "미검증 영역" 의 방법으로 저장소 사본에서 확인한다.
 - **2026-11-29 (llm-gateway 전환):** 에디터 Assist·대본 분석·조사 리더의 AI 호출을 llm-gateway 로 옮겼다. 앱에 모델 목록이 없으므로 **CLI 업그레이드 때 카탈로그를 갱신하던 절차는 없어졌다**(아래 2026-09~10 항목은 이력이다). 대신 게이트웨이 호출 계약(요청 필드·오류 처리)을 바꾸면 실행 중인 게이트웨이로 짧게 확인한다: `GET /_write/api/assist/models`, `POST /_write/api/assist/run` 을 등급 하나와 제공자별 직접 선택 하나로, 대본 분석 하나, 조사 리더는 보고서 사본에서 한 건. 단위 테스트는 가짜 게이트웨이(`internal/llmgateway/gatewaytest`)만 쓰고, `newTestServer` 는 아무도 듣지 않는 소켓을 써서 실제 게이트웨이에 닿지 않는다. `internal/llmgateway` 는 게이트웨이 USAGE.md 의 복사본이라 고치지 않고, 안내가 바뀌면 다시 복사한다.
 - **2026-10-29 (조사 리더):** 리더의 기본 모델을 GPT-6 Sol 에서 GPT-6.1 Sol 로 교체했다(codex 0.160.0, Assist 카탈로그는 그대로). 리더 절의 "조사 모델 목록 변경 시" 항목대로 확인했다. **새 세대는 CLI 기본 깊이가 달라질 수 있다** — GPT-6.1 Sol 은 low, GPT-6 Sol 은 medium 이다. 리더의 깊이 목록(medium 부터)은 큐레이션 결정이라 그대로 두고, 문서의 깊이 안내가 새 모델에도 맞는지 확인한다. 9/30 에 따로 했던 저장값 복원 확인을 그 항목에 넣었다.
 - **2026-10-13:** Assist 카탈로그를 claude 2.1.296·codex 0.160.0 기준으로 갱신했다(Haiku 4.5 → Haiku 5.5, GPT-6.1 Sol 추가). claude 2.1.289 는 Haiku 5.5 를 `unrecognized_model` 로 표시해 CLI 부터 올렸다(Haiku 5.5 는 2.1.293 이상). codex 0.160.0 은 GPT-6.1 Sol 을 그대로 돌려서 올리지 않았다 — **설치된 CLI 가 새 모델을 돌리면 업그레이드는 필수가 아니다.** 10개 모델 모두 `POST /_write/api/assist/run` 으로 짧게 호출해 확인했다. 카탈로그에 effort 를 안 받는 모델이 없어졌으므로 사이드바의 "노브 숨김"은 실행 중인 앱으로 확인할 수 없고, 서버 쪽 거부만 단위 테스트(가상 목록)가 지킨다.

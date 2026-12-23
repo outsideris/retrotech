@@ -178,6 +178,15 @@ go run ./cmd/build
   사이트 빌드/피드는 `content/episodes` 만 읽어 초안은 비공개; **발행** 시 폼을 `content/episodes/<id>.md`
   로 합성하고 초안을 지운다(발행 날짜 스탬프). `content/drafts/` 는 gitignore. 작성자는 프론트매터에
   없고 빌더에 하드코딩(`builder.showAuthor`).
+- **화면 코드(`assets/`):** `app.js` 가 화면을 다루고, 화면과 무관한 규칙은 DOM 을 모르는 두 모듈에 있어
+  `node --test` 로 검증한다. `edit-session.mjs` 는 폼에 열린 항목과 마지막으로 저장된 내용을 기억하고, 다른
+  항목으로 옮기기 전에 할 일을 정한다(초안은 먼저 저장, 발행된 회차는 물어봄). `draft-form.mjs` 는 음악
+  표기·오디오 주소 파생과 대본 분석 결과를 초안에 담는 일을 맡는다. 테스트는 바이너리에 들어가지 않게
+  `internal/editor/jstest/` 에 둔다.
+- **다른 웹사이트의 요청은 거부한다**(`ownPagesOnly`, 2026-12-23). loopback 에만 listen 해도 같은 Mac 의
+  브라우저에 열린 페이지는 요청을 보낼 수 있다. 출처가 다른 쓰기 요청은 Go 표준
+  `http.CrossOriginProtection` 이, `127.0.0.1`·`localhost` 가 아닌 Host(자기 도메인을 127.0.0.1 로 돌린
+  사이트)는 직접 검사해 403 으로 막는다. 브라우저 헤더가 없는 `curl` 은 그대로 쓸 수 있다.
 - **AI Assist:** 모든 AI 호출은 이 Mac 의 **llm-gateway** 를 거친다(2026-11-29). 앱은 Claude·Codex CLI 를
   직접 실행하지 않는다. `internal/llmgateway` 는 게이트웨이 [USAGE.md](https://github.com/outsideris/llm-gateway/blob/main/docs/USAGE.md)
   의 Go 클라이언트 복사본이고(게이트웨이 저장소가 비공개라 모듈로 가져오지 않는다), `internal/editor/assist`
@@ -204,6 +213,9 @@ go run ./cmd/build
   코드사이닝 없음). 빌드 산출물(node_modules·dist·server-bin)은 gitignore. **주의:** asar 에 들어갈
   파일은 `package.json` 의 build.files **화이트리스트**로 지정한다 — `desktop/` 에 새 JS 파일을 추가하면
   여기에도 추가해야 한다(누락 시 패키징 앱이 시작 require 에서 죽는다; 2026-08-01 worklog 참고).
+  저장하지 않은 변경이 있으면 페이지가 `beforeunload` 로 닫기를 거부하는데, Electron 은 그때 아무 말 없이
+  창을 그대로 둔다. 그래서 `will-prevent-unload` 에서 대화상자로 묻는다. 창 닫기·종료·새로 고침·작업 폴더
+  변경이 모두 이 길을 지난다.
 - **사이드카 감시·자동 재시작:** 실행 중 서버 프로세스가 죽으면(외부 `pkill`·크래시 등) `main.js` 가
   자동 respawn 한다 — 안 그러면 창은 떠 있는데 모든 API 호출이 조용히 실패하는 좀비 UI 가 된다(실제
   발생: 타 프로젝트 앱 빌드의 이름 기반 pkill 이 동명 사이드카를 함께 죽임). 고정 포트 재바인드가

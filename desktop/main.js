@@ -33,6 +33,8 @@ let mainWindow = null;
 // True once the app is quitting: the server's exit is then expected (we kill
 // it ourselves) and must not trigger a restart.
 let quitting = false;
+// The folder to reopen with, once the app has quit to change it.
+let nextRepoDir = null;
 // Crash-loop guard for the auto-restart below.
 const restartPolicy = newRestartPolicy();
 
@@ -241,6 +243,27 @@ async function launch() {
     return { action: "deny" };
   });
 
+  // The page refuses to unload while it holds unsaved changes (beforeunload in
+  // internal/editor/assets/app.js). On its own Electron then keeps the window
+  // open without a word, so ask here. Closing, quitting, reloading and changing
+  // the folder all come through this.
+  mainWindow.webContents.on("will-prevent-unload", (event) => {
+    const choice = dialog.showMessageBoxSync(mainWindow, {
+      type: "warning",
+      message: "저장하지 않은 변경이 있습니다",
+      detail: "지금 나가면 사라집니다.",
+      buttons: ["편집으로 돌아가기", "저장하지 않고 나가기"],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    if (choice === 1) {
+      event.preventDefault(); // unload anyway
+    } else {
+      quitting = false;
+      nextRepoDir = null;
+    }
+  });
+
   // Persist size + position for next launch ("close" fires while the window is
   // still alive; "closed" is too late for getBounds).
   mainWindow.on("close", () => {
@@ -254,22 +277,14 @@ async function launch() {
   });
 }
 
-// Pick a new repo folder, persist it, and relaunch pointed at it. Triggered from
-// the "작업 폴더 변경…" menu item.
+// Pick a new repo folder and relaunch pointed at it. Triggered from the "작업
+// 폴더 변경…" menu item. The app quits the normal way, so that unsaved changes
+// are asked about; the "quit" handler below then switches the folder.
 async function changeRepoFolder() {
   const dir = await chooseRepoFolder();
   if (!dir) return;
-  const cfg = loadConfig();
-  saveConfig({ ...cfg, repoDir: dir });
-  // app.exit skips before-quit/quit, so stop the supervisor and the server
-  // explicitly — otherwise the old server would outlive this process.
-  quitting = true;
-  if (serverProc) {
-    serverProc.kill();
-    serverProc = null;
-  }
-  app.relaunch();
-  app.exit(0);
+  nextRepoDir = dir;
+  app.quit();
 }
 
 // Standard menu. editMenu gives Cmd+C/V/X/A/Z + IME for free; the File menu adds
@@ -331,6 +346,10 @@ app.on("before-quit", () => {
 
 app.on("quit", () => {
   quitting = true; // in case a quit path skips before-quit
+  if (nextRepoDir) {
+    saveConfig({ ...loadConfig(), repoDir: nextRepoDir });
+    app.relaunch();
+  }
   if (serverProc) {
     serverProc.kill();
     serverProc = null;

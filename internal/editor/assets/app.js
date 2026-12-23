@@ -7,6 +7,9 @@
 // section above the published episodes; publishing a draft writes
 // content/episodes/<id>.md and removes the draft.
 
+import { credits, enclosureURL, musicOf, saveScriptDraft } from "./draft-form.mjs";
+import { newEditSession } from "./edit-session.mjs";
+
 const API = "/_write/api";
 
 const $ = (id) => document.getElementById(id);
@@ -191,55 +194,13 @@ function clean(s) {
   return (s || "").replace(/\r\n/g, "\n");
 }
 
-// ---- description2 / 배경음악 composition ----
-// The frontmatter description2 and the body "## 배경음악" section are both
-// derived from one "배경음악 라이센스" field plus the episode slug, so the author
-// edits the music credit once. To keep existing episodes byte-identical, the
-// hidden f-description2 / f-extra keep their loaded values and are only
-// recomposed when the music field or id actually changes.
-
-const REF_HOME_PREFIX = "레퍼런스는 홈페이지 참고:";
-
-function slugURL(id) {
-  return id ? `https://retrotech.outsider.dev/episodes/${id}` : "";
-}
-
-// musicFromForm pulls the background-music credit out of an episode for display:
-// the body "## 배경음악" section if present, else the part of description2 after
-// the references line.
-function musicFromForm(f) {
-  const sec = (f.extra || "").match(/^##\s*배경음악\s*\n([\s\S]*)$/);
-  if (sec) return sec[1].trim();
-  const d2 = f.description2 || "";
-  if (d2.startsWith(REF_HOME_PREFIX)) {
-    const i = d2.indexOf("\n\n");
-    if (i >= 0) return d2.slice(i + 2).trim();
-  }
-  return "";
-}
-
-// musicBodyForm is the credit as the body's "## 배경음악" section writes it: the
-// license code sits in its own paragraph, one blank line below the track and
-// its link, so the section renders as two paragraphs on the site (the house
-// style — description2 keeps the compact one-line-per-entry form instead).
-function musicBodyForm(music) {
-  return music.replace(/\n+(License code:)/gi, "\n\n$1");
-}
-
 // recomposeBody rebuilds the hidden f-description2 and f-extra from the current
-// id + music field. Only called on a user edit, so an untouched episode keeps
-// its original bytes.
+// id + music field. For a published episode it is only called on a user edit, so
+// an untouched one keeps its original bytes.
 function recomposeBody() {
-  const id = get("f-id").trim();
-  const music = clean(get("f-music")).trim();
-  set("f-extra", music ? `## 배경음악\n${musicBodyForm(music)}` : "");
-  let d2 = "";
-  if (id || music) {
-    const url = slugURL(id);
-    d2 = REF_HOME_PREFIX + (url ? `\n${url}` : "");
-    if (music) d2 += "\n\n" + music.replace(/\n{2,}/g, "\n"); // description2 is the compact form
-  }
-  set("f-description2", d2);
+  const c = credits(get("f-id").trim(), clean(get("f-music")).trim());
+  set("f-extra", c.extra);
+  set("f-description2", c.description2);
 }
 
 function showForm() {
@@ -253,6 +214,7 @@ function showEmpty() {
   els.preview.hidden = true;
   state.mode = null;
   state.current = null;
+  session.closed();
   setActive();
 }
 
@@ -316,12 +278,7 @@ function fillForm(f) {
   } else {
     set("f-rawbody", f.rawBody);
   }
-  set("f-music", musicFromForm(f));
-  // A draft is new content with no published bytes to preserve, so it is
-  // normalised to the current house style on load (the license-code paragraph
-  // break) instead of waiting for the author to touch the music field. A
-  // published episode is left exactly as it is on disk.
-  if (state.mode === "draft") recomposeBody();
+  set("f-music", musicOf(f));
   resetAudioUpload();
 }
 
@@ -350,99 +307,136 @@ function readForm() {
   };
 }
 
-async function selectEpisode(id) {
+// openItem puts another item into the form. Whatever is open is saved or asked
+// about first (session.leave), and the form is locked until the new item is in
+// it, so nothing can be typed that would then be thrown away. load() returns the
+// item as {key, form}. When another item is picked meanwhile, the last pick wins.
+let picks = 0;
+async function openItem(mode, load) {
+  const pick = ++picks;
+  els.form.inert = true;
   try {
-    const f = await apiJSON("GET", `/episodes/${encodeURIComponent(id)}`);
-    state.mode = "episode";
-    state.current = id;
-    fillForm(f);
+    if (!(await session.leave())) return false;
+    const { key, form } = await load();
+    if (pick !== picks) return false;
+    state.mode = mode;
+    state.current = key;
+    fillForm(form);
     applyMode();
-    els.formTitle.textContent = (f.title || "").trim() || id;
+    session.opened(mode, key);
+    els.formTitle.textContent = (form.title || "").trim() || (mode === "draft" ? "새 초안" : key);
     showForm();
     setActive();
     setStatus("");
-  } catch (err) {
-    setStatus(err.message, "err");
-  }
-}
-
-async function selectDraft(slug, prefetched) {
-  try {
-    const f = prefetched || (await apiJSON("GET", `/drafts/${encodeURIComponent(slug)}`));
-    state.mode = "draft";
-    state.current = slug;
-    fillForm(f);
-    applyMode();
-    els.formTitle.textContent = (f.title || "").trim() || "새 초안";
-    showForm();
-    setActive();
-    setStatus("");
-    setAutosave("저장됨", "ok");
-  } catch (err) {
-    setStatus(err.message, "err");
-  }
-}
-
-// newDraft creates a draft and opens it. "New episode" no longer writes a
-// published episode directly — everything starts as a draft. With an episodeID
-// the server reuses an existing draft for that id instead of creating another
-// (find-or-create), so re-importing the same script doesn't pile up drafts.
-async function newDraft(episodeID) {
-  try {
-    const res = await apiJSON("POST", "/drafts", episodeID ? { id: episodeID } : null);
-    await loadDrafts();
-    await selectDraft(res.slug, res.form);
-    els.id.focus();
-  } catch (err) {
-    setStatus(err.message, "err");
-  }
-}
-
-// ---------- Auto-save (drafts only) ----------
-
-let saveTimer = null;
-
-function markDirty() {
-  if (state.mode !== "draft") return;
-  setAutosave("편집 중…");
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(flushDraftSave, 700);
-}
-
-async function flushDraftSave() {
-  clearTimeout(saveTimer);
-  if (state.mode !== "draft" || state.current == null) return;
-  setAutosave("저장 중…");
-  try {
-    await apiJSON("PUT", `/drafts/${encodeURIComponent(state.current)}`, readForm());
-    setAutosave("저장됨", "ok");
-    // Update the draft's sidebar entry in place (title/id may have changed)
-    // without re-sorting the list, so the cursor doesn't jump while typing.
-    const li = [...els.draftList.children].find((x) => x.dataset.slug === state.current);
-    if (li) {
-      li.querySelector(".ep-title").textContent = get("f-title").trim() || "(제목 없음)";
-      li.querySelector(".ep-meta").textContent = "초안 · " + (get("f-id").trim() || "ID 미정");
+    if (mode === "draft") {
+      showDraftState("saved");
+      // A draft is new content with no published bytes to preserve, so it is
+      // brought to the current house style on load (the license-code paragraph
+      // break) instead of waiting for the author to touch the music field. A
+      // published episode is left exactly as it is on disk.
+      recomposeBody();
+      if (session.unsaved()) session.edited();
     }
+    return true;
+  } finally {
+    if (pick === picks) els.form.inert = false;
+  }
+}
+
+function showError(err) {
+  setStatus(err.message, "err");
+}
+
+function selectEpisode(id) {
+  return openItem("episode", async () => ({
+    key: id,
+    form: await apiJSON("GET", `/episodes/${encodeURIComponent(id)}`),
+  })).catch(showError);
+}
+
+function selectDraft(slug) {
+  return openItem("draft", async () => ({
+    key: slug,
+    form: await apiJSON("GET", `/drafts/${encodeURIComponent(slug)}`),
+  })).catch(showError);
+}
+
+// newDraft creates an empty draft and opens it. "New episode" no longer writes a
+// published episode directly — everything starts as a draft.
+async function newDraft() {
+  try {
+    const opened = await openItem("draft", async () => {
+      const { slug, form } = await apiJSON("POST", "/drafts");
+      await loadDrafts();
+      return { key: slug, form };
+    });
+    if (opened) els.id.focus();
   } catch (err) {
+    showError(err);
+  }
+}
+
+// ---------- Unsaved changes ----------
+
+const session = newEditSession({
+  read: readForm,
+  saveDraft,
+  confirmLeave: (mode) =>
+    confirm(
+      mode === "draft"
+        ? "초안을 저장하지 못했습니다. 이동하면 마지막으로 저장한 뒤에 고친 내용이 사라집니다. 그래도 이동할까요?"
+        : "저장하지 않은 변경이 있습니다. 이동하면 사라집니다. 그래도 이동할까요?",
+    ),
+  onState: showDraftState,
+});
+
+function showDraftState(name, err) {
+  if (name === "editing") setAutosave("편집 중…");
+  else if (name === "saving") setAutosave("저장 중…");
+  else if (name === "saved") setAutosave("저장됨", "ok");
+  else {
     setAutosave("저장 실패", "err");
     setStatus(err.message, "err");
   }
 }
+
+async function saveDraft(slug, form) {
+  await apiJSON("PUT", `/drafts/${encodeURIComponent(slug)}`, form);
+  // Update the draft's sidebar entry in place (title/id may have changed)
+  // without re-sorting the list, so it doesn't jump while typing.
+  const li = [...els.draftList.children].find((x) => x.dataset.slug === slug);
+  if (li) {
+    li.querySelector(".ep-title").textContent = form.title.trim() || "(제목 없음)";
+    li.querySelector(".ep-meta").textContent = "초안 · " + (form.id || "ID 미정");
+  }
+}
+
+// Closing or reloading the window is leaving too. The browser shows its own
+// question; in the app desktop/main.js does (will-prevent-unload).
+window.addEventListener("beforeunload", (e) => {
+  if (!session.unsaved()) return;
+  session.flush(); // a draft is usually saved by the time the question is answered
+  e.preventDefault();
+});
 
 // ---------- Save / publish / delete ----------
 
 async function save(event) {
   event.preventDefault();
   if (state.mode === "draft") {
-    flushDraftSave();
+    session.flush();
     return;
   }
   if (state.mode !== "episode" || state.current == null) return;
+  const id = state.current;
   const f = readForm();
   try {
-    await apiJSON("PUT", `/episodes/${encodeURIComponent(state.current)}`, f);
-    els.formTitle.textContent = f.title.trim() || f.id;
-    setStatus("저장했습니다.", "ok");
+    await apiJSON("PUT", `/episodes/${encodeURIComponent(id)}`, f);
+    if (state.current === id) {
+      session.markSaved(f);
+      els.formTitle.textContent = f.title.trim() || f.id;
+      setStatus("저장했습니다.", "ok");
+    }
     await loadEpisodes();
     setActive();
   } catch (err) {
@@ -457,15 +451,24 @@ async function publishDraft() {
     els.id.focus();
     return;
   }
+  const slug = state.current;
+  if (!(await confirmEnclosure())) return;
+  // That check takes a while; another item may have been opened since.
+  if (state.current !== slug) return;
+  els.form.inert = true;
   try {
-    await flushDraftSave(); // persist the latest form (incl. id) before publishing
-    if (!(await confirmEnclosure())) return;
-    const res = await apiJSON("POST", `/drafts/${encodeURIComponent(state.current)}/publish`);
+    // Publishing takes the stored draft, so everything in the form has to be in
+    // it: save what is left, and stop if that fails (the save says why).
+    if (!(await session.flush())) return;
+    const res = await apiJSON("POST", `/drafts/${encodeURIComponent(slug)}/publish`);
+    if (state.current === slug) session.closed(); // the draft is gone, nothing to save to
     await loadAll();
     await selectEpisode(res.id);
     setStatus("발행되었습니다.", "ok");
   } catch (err) {
-    setStatus(err.message, "err");
+    showError(err);
+  } finally {
+    els.form.inert = false;
   }
 }
 
@@ -546,7 +549,7 @@ function addRefRow(r) {
   indent.addEventListener("change", () => row.classList.toggle("nested", indent.checked));
   row.querySelector(".ref-remove").addEventListener("click", () => {
     row.remove();
-    markDirty();
+    session.edited();
   });
   enableDrag(row);
   els.refs.appendChild(row);
@@ -573,7 +576,7 @@ function enableDrag(row) {
   row.addEventListener("dragend", () => {
     row.classList.remove("dragging");
     row.draggable = false;
-    markDirty();
+    session.edited();
   });
 }
 
@@ -630,7 +633,7 @@ function analyzeAudio(file) {
   set("f-enclosure-size", file.size);
   els.audioHelp.textContent = `${file.name} · ${file.size.toLocaleString()} bytes`;
   setAudioUploadStatus("분석 중…");
-  markDirty();
+  session.edited();
 
   const url = URL.createObjectURL(file);
   const audio = new Audio();
@@ -643,9 +646,10 @@ function analyzeAudio(file) {
     setAudioUploadStatus(message, kind);
   };
   audio.addEventListener("loadedmetadata", () => {
-    if (Number.isFinite(audio.duration)) {
+    // Opening another item forgets the file; its length is not that item's.
+    if (state.audioFile === file && Number.isFinite(audio.duration)) {
       set("f-duration", formatDuration(audio.duration));
-      markDirty();
+      session.edited();
     }
     finish("분석 완료 — R2 에 업로드할 수 있습니다.", "ok");
   });
@@ -688,6 +692,7 @@ async function uploadAudio() {
     return;
   }
   const key = `${id}.mp3`;
+  const item = state.current;
   state.audioUploading = true;
   els.audioUpload.disabled = true;
   // Two visible stages: bytes leaving the browser (XHR progress), then the
@@ -722,8 +727,11 @@ async function uploadAudio() {
     if (res.status < 200 || res.status >= 300) {
       throw new Error((payload && payload.error) || `업로드 실패 (${res.status})`);
     }
-    set("f-enclosure-url", payload.url);
-    markDirty();
+    // An upload takes minutes; another item may have been opened since.
+    if (state.current === item) {
+      set("f-enclosure-url", payload.url);
+      session.edited();
+    }
     // Immediately verify the public URL serves what we just pushed.
     clearInterval(timer);
     setAudioUploadStatus(`업로드 완료(${formatBytes(total)}) — 다운로드 확인 중…`);
@@ -766,16 +774,11 @@ function formatDuration(seconds) {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-// While composing a draft, derive the enclosure URL from the id (the mp3 is
-// hosted at <id>.mp3) so the author doesn't retype it.
+// While composing a draft, the audio URL follows the id so the author doesn't
+// retype it.
 els.id.addEventListener("input", () => {
   if (state.mode !== "draft") return;
-  const tmpl = (id) => `https://retrotech-episodes.outsider.dev/${id}.mp3`;
-  const urlEl = $("f-enclosure-url");
-  const isTemplate = /^https:\/\/retrotech-episodes\.outsider\.dev\/.*\.mp3$/.test(urlEl.value);
-  if (urlEl.value === "" || isTemplate) {
-    urlEl.value = els.id.value ? tmpl(els.id.value.trim()) : "";
-  }
+  set("f-enclosure-url", enclosureURL(els.id.value.trim(), get("f-enclosure-url")));
   recomposeBody(); // the references URL in description2 follows the slug
 });
 
@@ -1003,9 +1006,17 @@ function setImportStatus(message, kind) {
   els.assistImportStatus.className = "assist-status" + (kind ? " " + kind : "");
 }
 
+async function storeScript(res) {
+  const { slug, form } = await saveScriptDraft(apiJSON, res);
+  await loadDrafts();
+  return { key: slug, form };
+}
+
 // importScript sends a dropped markdown script through llm-gateway with the
 // chosen tier or model, which extracts the title / id / intro summary and
-// titles the script's links as references; the result opens a fresh draft.
+// titles the script's links as references. The result is stored as a draft, which
+// then opens — unless that would push aside unsaved changes to an episode: the
+// analysis ends minutes later, no moment to put a question in the author's way.
 async function importScript(file) {
   if (!file) return;
   // One import at a time: a stray duplicate trigger (or an impatient re-drop
@@ -1042,35 +1053,25 @@ async function importScript(file) {
       return;
     }
     const res = await apiJSON("POST", "/assist/analyze", { ...assistChoice(), script: text });
-    await applyScriptMeta(res);
     if (res.meta) addTrace(res.meta);
-    setImportStatus("완료 — 왼쪽에 새 초안을 채웠습니다.", "ok");
+    // Stored once, whether it then opens or not.
+    let stored;
+    const store = () => (stored ??= storeScript(res));
+    const stay = state.mode === "episode" && session.unsaved();
+    const opened = !stay && (await openItem("draft", store));
+    if (!opened) await store();
+    setImportStatus(
+      opened
+        ? "완료 — 왼쪽에 새 초안을 채웠습니다."
+        : "완료 — 왼쪽 초안 목록에 넣었습니다. 편집 중인 내용이 있어 열지는 않았습니다.",
+      "ok",
+    );
   } catch (err) {
     setImportStatus(err.message, "err");
   } finally {
     clearInterval(timer);
     state.importing = false;
   }
-}
-
-// applyScriptMeta opens a draft — reusing the existing draft for the same
-// episode id, else a fresh one — and fills the extracted title / id, the
-// summary as the intro (the description is derived from it on save), and the
-// script's links as reference rows (titled server-side per the house naming
-// rules), then auto-saves it.
-async function applyScriptMeta(res) {
-  await newDraft(res.id || "");
-  if (res.title) set("f-title", res.title);
-  if (res.id) {
-    set("f-id", res.id);
-    els.id.dispatchEvent(new Event("input", { bubbles: true })); // derive enclosure URL
-  }
-  if (res.description) set("f-intro", res.description);
-  if (Array.isArray(res.references) && res.references.length) {
-    renderRefs(res.references.map((r) => ({ text: r.title || r.url, url: r.url, indent: 0 })));
-  }
-  els.formTitle.textContent = (res.title || "").trim() || "새 초안";
-  flushDraftSave();
 }
 
 // ---------- Wire up ----------
@@ -1119,14 +1120,14 @@ window.addEventListener("drop", (e) => e.preventDefault());
 $("btn-new").addEventListener("click", () => newDraft());
 $("btn-add-ref").addEventListener("click", () => {
   addRefRow();
-  markDirty();
+  session.edited();
 });
 $("btn-preview").addEventListener("click", preview);
 $("btn-publish").addEventListener("click", publishDraft);
 $("btn-close-preview").addEventListener("click", () => (els.preview.hidden = true));
 els.form.addEventListener("submit", save);
-els.form.addEventListener("input", markDirty);
-els.form.addEventListener("change", markDirty);
+els.form.addEventListener("input", session.edited);
+els.form.addEventListener("change", session.edited);
 els.filter.addEventListener("input", renderEpisodes);
 
 loadAll().catch((err) => setStatus(err.message, "err"));
