@@ -21,12 +21,12 @@ func invariantPages(t *testing.T) map[string]string {
 	t.Helper()
 	eps := []parser.Episode{
 		{
-			Frontmatter: parser.Frontmatter{Title: "2g. VCS: SourceForge", Date: "2026/03/07", Author: "Outsider", Description: "소스포지 이야기"},
+			Frontmatter: parser.Frontmatter{Title: "2g. VCS: SourceForge", Date: "2026/03/07", Description: "소스포지 이야기"},
 			ID:          "2g",
 			Body:        "intro paragraph\n\n<!--badges-->\n\n## 레퍼런스:\n\n* [a](https://example.com)\n* [b](https://example.org)\n",
 		},
 		{
-			Frontmatter: parser.Frontmatter{Title: "1a. 시작", Date: "2026/01/01", Author: "Outsider", Description: "첫 회"},
+			Frontmatter: parser.Frontmatter{Title: "1a. 시작", Date: "2026/01/01", Description: "첫 회"},
 			ID:          "1a",
 			Body:        "intro\n\n<!--badges-->\n",
 		},

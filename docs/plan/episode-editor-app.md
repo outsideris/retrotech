@@ -74,7 +74,6 @@ Electron(desktop/main.js)  ──spawn──▶  Go 사이드카(cmd/app)  ─�
 | --- | --- |
 | `GET /api/episodes` | 목록(id/title/date/duration, 날짜 내림차순) |
 | `GET /api/episodes/{id}` | `EpisodeForm`(프론트매터 + 본문 파싱) |
-| `POST /api/episodes` | 생성(id 필수·중복 409) |
 | `PUT /api/episodes/{id}` | 수정(path id 기준 — 본문 id 무시 → URL/guid 불변) |
 | `DELETE /api/episodes/{id}` | 삭제 |
 | `POST /api/preview` | 폼 → 메모리 Episode 합성 → `builder.BuildEpisodePage` 렌더 HTML(저장 없이) |
@@ -86,7 +85,7 @@ Electron(desktop/main.js)  ──spawn──▶  Go 사이드카(cmd/app)  ─�
 
 ## 초안(draft) → 발행 워크플로우 (`internal/editor/drafts.go`)
 
-"새 에피소드"는 바로 발행하지 않고 **초안**을 만든다. 초안은 편집 중 자동 저장되고, 발행 전까지
+"새 에피소드"는 바로 발행하지 않고 **초안**을 만든다. 회차 파일은 초안을 발행할 때만 새로 생긴다. 초안은 편집 중 자동 저장되고, 발행 전까지
 사이트·피드에 보이지 않으며, **발행** 시 비로소 에피소드가 된다.
 
 - **저장 위치·형식:** `content/drafts/*.json` (에피소드 마크다운 아님). 초안은 **`EpisodeForm` 전체**

@@ -12,10 +12,8 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -42,7 +40,6 @@ func run() error {
 		portDefault = n
 	}
 	port := flag.Int("port", portDefault, "Preferred loopback port; falls back to a free port")
-	openFlag := flag.Bool("open", false, "Open the report in the default browser")
 	flag.Parse()
 	if *report == "" {
 		return fmt.Errorf("-report is required")
@@ -79,9 +76,6 @@ func run() error {
 		b, _ := os.ReadFile(filepath.Join(meta, "server.json"))
 		_ = json.Unmarshal(b, &saved)
 		if strings.HasPrefix(saved.Origin, "http://127.0.0.1:") && sameReport(saved.Origin, dir) {
-			if *openFlag {
-				openBrowser(saved.Origin)
-			}
 			fmt.Printf("%s 로컬 연결 프로그램이 실행 중입니다. 열어 둔 HTML의 사이드바로 돌아가세요.\n", time.Now().Format(time.RFC3339))
 			return nil
 		}
@@ -132,22 +126,12 @@ func run() error {
 	}()
 	fmt.Printf("%s RESEARCH_URL %s\n", time.Now().Format(time.RFC3339), origin)
 	fmt.Printf("%s 연결 준비 완료. 열어 둔 HTML의 사이드바가 자동 연결됩니다. 이 터미널을 열어 두세요. 종료: Ctrl+C\n", time.Now().Format(time.RFC3339))
-	if *openFlag {
-		openBrowser(origin)
-	}
 	if e = srv.Serve(ln); e != http.ErrServerClosed {
 		return e
 	}
 	return nil
 }
 func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
-func openBrowser(u string) {
-	if runtime.GOOS == "darwin" {
-		_ = exec.Command("open", u).Start()
-	} else {
-		_ = exec.Command("xdg-open", u).Start()
-	}
-}
 func sameReport(origin, dir string) bool {
 	client := http.Client{Timeout: time.Second}
 	r, e := client.Get(origin + "/health")

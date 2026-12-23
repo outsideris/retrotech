@@ -162,7 +162,7 @@ go run ./cmd/build
   `fetch` 로 호출하는 로컬 HTTP API.
 - **`cmd/app`** — 고정 loopback 49218(점유 시 OS 할당)에 listen → `EDITOR_PORT <n>` 출력(Electron 이
   읽어 URL 결정) → `internal/editor` 서빙. `-repo` 로 프로젝트 루트 지정(`content/episodes` 검증).
-- **`internal/editor`** — `editor.go`(HTTP mux: `/_write/` UI, `/_write/api/episodes[/{id}]` CRUD,
+- **`internal/editor`** — `editor.go`(HTTP mux: `/_write/` UI, `/_write/api/episodes[/{id}]` 목록·조회·수정·삭제,
   `/_write/api/drafts[/{slug}[/publish]]`, `/_write/api/preview`, `/_write/api/audio/upload`,
   `/_write/api/audio/check`, `/` → `public/` 정적 서빙),
   `store.go`(에피소드 파일 CRUD·슬러그 검증·atomic write), `drafts.go`(초안 JSON 저장·발행),

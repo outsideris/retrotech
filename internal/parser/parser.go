@@ -98,7 +98,6 @@ type Frontmatter struct {
 	Description     string    `yaml:"description"`
 	Description2    string    `yaml:"description2,omitempty"`
 	FeedDescription string    `yaml:"feedDescription,omitempty"`
-	Author          string    `yaml:"author"`
 	Enclosure       Enclosure `yaml:"enclosure"`
 	Duration        string    `yaml:"duration"`
 	Badges          Badges    `yaml:"badges,omitempty"`

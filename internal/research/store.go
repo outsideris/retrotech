@@ -28,7 +28,6 @@ import (
 var assets embed.FS
 var articleRE = regexp.MustCompile(`(?s)(<article class="prose">)(.*?)(</article>)`)
 var paragraphRE = regexp.MustCompile(`<p(?:\s[^>]*)?>`)
-var tagsRE = regexp.MustCompile(`<[^>]*>`)
 var countRE = regexp.MustCompile(`\d+개 출처 링크`)
 var ErrConflict = errors.New("보고서 파일이 다른 곳에서 변경되었습니다. 덮어쓰지 않았습니다. 변경본을 보존한 뒤 서버를 다시 확인해 주세요")
 var ErrSkillMissing = errors.New("조사 스킬을 찾을 수 없습니다")

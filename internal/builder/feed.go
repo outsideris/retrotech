@@ -95,7 +95,7 @@ func BuildFeed(episodes []parser.Episode, cfg FeedConfig, buildTime time.Time) [
 		b.WriteString(`            <guid isPermaLink="true">` + url + "</guid>\n")
 		b.WriteString("            <dc:creator>" + cdata(showAuthor) + "</dc:creator>\n")
 		b.WriteString("            <pubDate>" + pubDate(ep.Date) + "</pubDate>\n")
-		b.WriteString(`            <enclosure url="` + ep.Enclosure.URL + `" length="` + strconv.FormatInt(ep.Enclosure.Size, 10) + `" type="` + enclosureType(ep.Enclosure.URL) + `"/>` + "\n")
+		b.WriteString(`            <enclosure url="` + ep.Enclosure.URL + `" length="` + strconv.FormatInt(ep.Enclosure.Size, 10) + `" type="audio/mpeg"/>` + "\n")
 		b.WriteString("            <duration>" + ep.Duration + "</duration>\n")
 		b.WriteString("            <itunes:duration>" + ep.Duration + "</itunes:duration>\n")
 		b.WriteString("            <itunes:explicit>no</itunes:explicit>\n")
@@ -232,15 +232,6 @@ func pubDate(date string) string {
 		return ""
 	}
 	return t.UTC().Format(rfc1123GMT)
-}
-
-// enclosureType infers the MIME type from the audio URL extension, mirroring
-// the `rss` lib's mime lookup. All episodes are mp3.
-func enclosureType(url string) string {
-	if strings.HasSuffix(strings.ToLower(url), ".mp3") {
-		return "audio/mpeg"
-	}
-	return "audio/mpeg"
 }
 
 // cdata wraps text in a CDATA section, splitting any literal "]]>" so it cannot

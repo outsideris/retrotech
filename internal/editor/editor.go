@@ -82,7 +82,6 @@ func New(cfg Config) (*Editor, error) {
 //
 //	GET    /_write/                  UI shell + embedded assets
 //	GET    /_write/api/episodes      list
-//	POST   /_write/api/episodes      create
 //	GET    /_write/api/episodes/{id} load one
 //	PUT    /_write/api/episodes/{id} update
 //	DELETE /_write/api/episodes/{id} delete
@@ -96,7 +95,6 @@ func New(cfg Config) (*Editor, error) {
 func (e *Editor) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /_write/api/episodes", e.handleList)
-	mux.HandleFunc("POST /_write/api/episodes", e.handleCreate)
 	mux.HandleFunc("GET /_write/api/episodes/{id}", e.handleGet)
 	mux.HandleFunc("PUT /_write/api/episodes/{id}", e.handleUpdate)
 	mux.HandleFunc("DELETE /_write/api/episodes/{id}", e.handleDelete)
@@ -165,26 +163,6 @@ func (e *Editor) handleGet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, form)
 }
 
-func (e *Editor) handleCreate(w http.ResponseWriter, r *http.Request) {
-	form, err := decodeForm(r)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if err := e.store.Create(form); err != nil {
-		writeStoreError(w, err)
-		return
-	}
-	// Re-read so the response carries what was actually written (the store
-	// derives the description of a structured form from its intro).
-	saved, err := e.store.Get(form.ID)
-	if err != nil {
-		writeStoreError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, saved)
-}
-
 func (e *Editor) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	form, err := decodeForm(r)
 	if err != nil {
@@ -195,6 +173,8 @@ func (e *Editor) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
+	// Re-read so the response carries what was actually written (the store
+	// derives the description of a structured form from its intro).
 	saved, err := e.store.Get(r.PathValue("id"))
 	if err != nil {
 		writeStoreError(w, err)

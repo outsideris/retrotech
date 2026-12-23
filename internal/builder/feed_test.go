@@ -158,7 +158,6 @@ func TestBuildFeedWithChapters(t *testing.T) {
 			Title:       "2h. Test",
 			Date:        "2026/07/01",
 			Description: "요약.\n",
-			Author:      "Outsider",
 			Chapters: []parser.Chapter{
 				{Start: "00:00", Title: "인트로"},
 				{Start: "03:15", Title: "본론"},
@@ -171,7 +170,6 @@ func TestBuildFeedWithChapters(t *testing.T) {
 			Title:       "2g. Plain",
 			Date:        "2026/03/07",
 			Description: "요약",
-			Author:      "Outsider",
 		},
 	}
 
@@ -263,7 +261,6 @@ func TestFeedItemDescriptionIsHTMLInsideCDATA(t *testing.T) {
 			Date:         "2026/07/01",
 			Description:  "첫 문장.\n둘째 문장.\n",
 			Description2: "레퍼런스는 홈페이지 참고:\nhttps://retrotech.outsider.dev/episodes/2h\n",
-			Author:       "Outsider",
 		},
 	}
 	feed := string(BuildFeed([]parser.Episode{ep}, FeedConfig{SiteURL: testSiteURL}, time.Now()))
@@ -292,7 +289,6 @@ func TestFeedUsesStoredFeedDescription(t *testing.T) {
 			Description:     "이 값은 쓰이지 않아야 한다.\n",
 			Description2:    "이것도 마찬가지.\n",
 			FeedDescription: "<p>저장된 <b>HTML</b> 그대로.</p>\n",
-			Author:          "Outsider",
 		},
 	}
 	feed := string(BuildFeed([]parser.Episode{ep}, FeedConfig{SiteURL: testSiteURL}, time.Now()))
@@ -315,7 +311,6 @@ func TestFeedAppendsChaptersToStoredFeedDescription(t *testing.T) {
 			Title:           "2h. Test",
 			Date:            "2026/07/01",
 			FeedDescription: "<p>저장된 HTML.</p>\n",
-			Author:          "Outsider",
 			Chapters:        []parser.Chapter{{Start: "00:00", Title: "인트로"}},
 		},
 	}
@@ -336,7 +331,6 @@ func TestBuildFeedWithoutChaptersUnchanged(t *testing.T) {
 			Title:       "2g. Plain",
 			Date:        "2026/03/07",
 			Description: "요약",
-			Author:      "Outsider",
 		},
 	}
 	feed := string(BuildFeed([]parser.Episode{ep}, FeedConfig{SiteURL: testSiteURL}, time.Now()))

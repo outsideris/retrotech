@@ -107,14 +107,9 @@ func TestAPIEpisodeLifecycle(t *testing.T) {
 		References: []Reference{{Text: "Go", URL: "https://go.dev"}},
 	}
 
-	resp, _ = do(t, srv, "POST", "/_write/api/episodes", form)
-	mustStatus(t, resp, http.StatusCreated)
-	if _, err := os.Stat(filepath.Join(repo, "content", "episodes", "9z.md")); err != nil {
-		t.Fatalf("episode file not written: %v", err)
+	if err := NewStore(filepath.Join(repo, "content", "episodes")).Create(form); err != nil {
+		t.Fatal(err)
 	}
-
-	resp, _ = do(t, srv, "POST", "/_write/api/episodes", form)
-	mustStatus(t, resp, http.StatusConflict)
 
 	resp, body = do(t, srv, "GET", "/_write/api/episodes/9z", nil)
 	mustStatus(t, resp, http.StatusOK)
@@ -159,7 +154,7 @@ func TestAPIEpisodeLifecycle(t *testing.T) {
 // UI keeps description in a hidden, possibly stale field, so the server must
 // never trust it.
 func TestAPIDerivedDescription(t *testing.T) {
-	srv, _ := newTestServer(t)
+	srv, repo := newTestServer(t)
 	form := EpisodeForm{
 		ID: "9z", Title: "T\n", Date: "2026/08/02",
 		Description:  "클라이언트가 보낸 값",
@@ -168,21 +163,18 @@ func TestAPIDerivedDescription(t *testing.T) {
 		Structured:   true, Intro: "[Go](https://go.dev) 이야기.",
 	}
 
-	resp, body := do(t, srv, "POST", "/_write/api/episodes", form)
-	mustStatus(t, resp, http.StatusCreated)
+	if err := NewStore(filepath.Join(repo, "content", "episodes")).Create(form); err != nil {
+		t.Fatal(err)
+	}
+
+	// Intro edit → description follows, in the response and on re-read.
+	form.Intro = "[새로운](https://go.dev) 도입부."
+	resp, body := do(t, srv, "PUT", "/_write/api/episodes/9z", form)
+	mustStatus(t, resp, http.StatusOK)
 	var got EpisodeForm
 	if err := json.Unmarshal(body, &got); err != nil {
 		t.Fatal(err)
 	}
-	if want := "Go 이야기.\n"; got.Description != want {
-		t.Errorf("create response description = %q, want %q", got.Description, want)
-	}
-
-	// Intro edit → description follows, in the response and on re-read.
-	form.Intro = "새로운 도입부."
-	resp, body = do(t, srv, "PUT", "/_write/api/episodes/9z", form)
-	mustStatus(t, resp, http.StatusOK)
-	json.Unmarshal(body, &got)
 	if want := "새로운 도입부.\n"; got.Description != want {
 		t.Errorf("update response description = %q, want %q", got.Description, want)
 	}
@@ -278,7 +270,7 @@ func TestAPIErrorCodes(t *testing.T) {
 	mustStatus(t, resp, http.StatusBadRequest)
 
 	// Malformed JSON body.
-	req, _ := http.NewRequest("POST", srv.URL+"/_write/api/episodes", strings.NewReader("{not json"))
+	req, _ := http.NewRequest("PUT", srv.URL+"/_write/api/episodes/zz", strings.NewReader("{not json"))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -467,6 +459,27 @@ func TestDraftAPILifecycle(t *testing.T) {
 	mustStatus(t, resp, http.StatusOK)
 	resp, _ = do(t, srv, "GET", "/_write/api/drafts/"+slug, nil)
 	mustStatus(t, resp, http.StatusNotFound)
+
+	// A second draft with the same id is refused and stays a draft.
+	drafts := NewDraftStore(filepath.Join(repo, "content", "drafts"))
+	second, form, err := drafts.Create()
+	if err != nil {
+		t.Fatal(err)
+	}
+	form.ID, form.Title = "2h", "Another"
+	if err := drafts.Save(second, form); err != nil {
+		t.Fatal(err)
+	}
+	resp, _ = do(t, srv, "POST", "/_write/api/drafts/"+second+"/publish", nil)
+	mustStatus(t, resp, http.StatusConflict)
+	if _, err := drafts.Get(second); err != nil {
+		t.Errorf("the refused draft is gone: %v", err)
+	}
+	resp, body = do(t, srv, "GET", "/_write/api/episodes/2h", nil)
+	json.Unmarshal(body, &gf)
+	if gf.Title != "Draft Title" {
+		t.Errorf("the published episode was overwritten: %q", gf.Title)
+	}
 }
 
 // TestDraftCreateFindOrCreateByID: POST /drafts with {"id"} returns the

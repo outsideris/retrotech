@@ -33,7 +33,7 @@ func TestEpisodesPageNavLinksHome(t *testing.T) {
 
 func TestEpisodePageRendersTitleAndBadges(t *testing.T) {
 	ep := parser.Episode{
-		Frontmatter: parser.Frontmatter{Title: "2g. VCS: SourceForge", Date: "2026/03/07", Author: "Outsider"},
+		Frontmatter: parser.Frontmatter{Title: "2g. VCS: SourceForge", Date: "2026/03/07"},
 		ID:          "2g",
 		Body:        "intro paragraph\n\n<!--badges-->\n",
 	}
@@ -74,7 +74,7 @@ func TestPageHasMainLandmarkAndSkipLink(t *testing.T) {
 // too, diverging from the live site).
 func TestPageTitleConvention(t *testing.T) {
 	ep := parser.Episode{
-		Frontmatter: parser.Frontmatter{Title: "2g. VCS: SourceForge", Date: "2026/03/07", Author: "Outsider"},
+		Frontmatter: parser.Frontmatter{Title: "2g. VCS: SourceForge", Date: "2026/03/07"},
 		ID:          "2g",
 		Body:        "intro\n\n<!--badges-->\n",
 	}
@@ -128,7 +128,7 @@ func TestPageDescription(t *testing.T) {
 // builder wraps it in <div class="refs"> so no raw HTML lives in the content.
 func TestReferencesAutoWrapped(t *testing.T) {
 	ep := parser.Episode{
-		Frontmatter: parser.Frontmatter{Title: "x", Date: "2026/03/07", Author: "Outsider"},
+		Frontmatter: parser.Frontmatter{Title: "x", Date: "2026/03/07"},
 		ID:          "x",
 		Body:        "intro\n\n<!--badges-->\n\n## 레퍼런스:\n\n* [a](https://example.com)\n* [b](https://example.org)\n",
 	}
