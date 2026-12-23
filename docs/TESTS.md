@@ -38,6 +38,7 @@ cd desktop && npm test   # 데스크톱 앱(Electron 메인 프로세스) JS 테
 | `internal/editor/assist/analyze_test.go` | `analyze.go` | 대본 분석: **`TestAnalyzeScript`**(가짜 게이트웨이와 로컬 페이지로 처음부터 끝까지 — 요청의 기능 이름·제한 시간·등급·`schema`(네 항목 모두 필수, 그 외 금지)·페이지 제목이 붙은 링크 목록, 응답의 `json` 사용·공백과 "Episode" 라벨 정리·지어낸 링크 폐기), 결과가 없거나 비면 오류, **`normalizeScriptTitle`**(제목 앞 "Episode" 라벨 제거 — 대소문자·구분자(`:`/`-`) 동반 제거, "Episodes…"·중간의 "Episode"·라벨뿐인 제목·빈 문자열은 불변), **`reconcileRefs`**(추출 링크 전부·문서 순서 보장, 모델 누락 → 앵커/URL 폴백, 목록 밖 URL 폐기), **`analyzePrompt`**(모든 추출 URL·페이지 제목·제목 규칙 포함, 링크 없으면 빈 배열 요청) |
 | `internal/editor/assist/titles_test.go` | `titles.go` | 링크 페이지의 `<title>` 읽기(로컬 서버): 엔티티·줄바꿈·NBSP 정리, 리다이렉트, 제목 없음·빈 제목·404·EUC-KR·1MiB 뒤의 제목·연결 거부·잘못된 URL 은 제외, 300자 제한, User-Agent, 응답 없는 사이트가 있어도 나머지는 제때 오고 동시에 8개까지만 읽기 |
 | `internal/editor/assist/links_test.go` | `links.go` | `ExtractLinks`: 마크다운 링크+맨 URL 혼합 문서 순서, URL 중복 제거(첫 등장 우선), 이미지(`![]()`) 제외, 괄호 포함 URL(Wikipedia), 문장부호 트림, 링크 없는 대본 → 빈 목록, **`utm_source=chatgpt.com` 제거**(단독/앞/뒤 파라미터·프래그먼트 유지·다른 utm 보존·클린 URL 과 변형 dedupe) |
+| `cmd/build/deploy_test.go` | `scripts/cf-build.sh`·`cmd/build` | **배포 스크립트**(Cloudflare 와 같은 명령을 사이트 사본에서 실행. `go test` 는 통과한 것으로 두고, 빌드는 실제 `cmd/build`, 알림은 로컬 서버로 받음): 운영은 모든 페이지에 GA4 가 한 번씩, 한 페이지라도 빠지면 배포 거부·로그에 페이지 이름·실패 알림, 프리뷰·로컬은 분석 코드 없음, 환경에 있던 `ANALYTICS_ID` 는 무시 |
 | `cmd/app/shellpath_test.go` | `shellpath.go` | `injectLoginPath`: 로그인 셸 PATH 채택(셸 exec 스텁), 실패 시 기존 PATH 보존(이제 wrangler 용) |
 | `internal/llmgateway/gatewaytest` | (테스트 도우미) | 유닉스 소켓의 가짜 llm-gateway: 2026-11-29 실제 응답 모양의 `/v1/models`, `/v1/run` 은 모르는 필드를 거부하고 요청을 기록, 답은 테스트가 정한다. macOS 소켓 경로 104바이트 제한 때문에 `/tmp/lgw-*` 를 쓴다. `Off` 는 아무도 듣지 않는 소켓 |
 | `desktop/restart-policy.test.js` | `desktop/restart-policy.js` | 사이드카 자동 재시작의 크래시 루프 가드(순수 모듈·클록 주입): 안정 사망은 항상 재시작, 연속 quick failure 3회 초과 시 포기, 안정 구동(≥10s) 시 카운터 리셋, spawn 즉시 실패도 계수(무한 재시작 방지). 실행: `cd desktop && npm test` |
@@ -58,7 +59,7 @@ cd desktop && npm test   # 데스크톱 앱(Electron 메인 프로세스) JS 테
 ## 미검증 영역
 
 - 페이지 HTML 의 시각 렌더는 **스크린샷 비교**(참고 빌드 `_ref_dist` 대비)로 수동 검증했다. 자동 스냅샷은 없음.
-- `cmd/build` 의 파일 쓰기·정적 복사·CSS 핑거프린트 경로 자체(빌드 성공으로 간접 확인).
+- `cmd/build` 의 파일 쓰기·정적 복사·CSS 핑거프린트 경로 자체(빌드 성공과 배포 스크립트 테스트로 간접 확인).
 - 운영 호스트 동작(압축/캐시/HTTPS) — 별도 확인.
 - **에디터 화면과 앱 창의 연결**(`app.js` 의 `openItem`·`publishDraft`·`importScript`, `desktop/main.js` 의 `will-prevent-unload`): 규칙은 위 `jstest` 가 검증하지만 화면에 붙은 부분은 자동 테스트가 없다. 바꾸면 저장소 사본으로 직접 확인한다. 2026-12-23 에는 Chrome 으로 16가지(옮기기·저장 실패·발행·가져오기·업로드 중 이동·새로 고침·다른 사이트의 요청)를 고치기 전후 빌드에서 비교했고, Electron 45 로 창 닫기·종료·새로 고침·폴더 변경의 두 답을 확인했다. `/audio/upload` 는 실제 R2 에 올리므로 확인할 때 반드시 가로챈다.
 - **Assist 사이드바 JS**(`app.js` 의 `loadAssistModels`/`renderEfforts`/`showAssistPick`/`fillSelect`): 모듈로 분리되어 있지 않아 단위 테스트가 없다. 실행 중인 앱을 브라우저로 직접 확인한다(2026-11-29: 기본 `Standard · Opus 5.5 high` 와 후보 줄, 직접 선택의 모델·effort, 모델을 바꾸면 그 모델의 effort 만, 저장값 복원, 게이트웨이가 꺼졌을 때의 안내, 콘솔 오류 없음. 같은 날 목록 자동 갱신: 파일에서 목록을 읽는 가짜 게이트웨이에 에디터와 조사 리더를 붙이고, 열어 둔 채 목록을 Opus 5.6 이 들어온 것으로 바꾼 뒤 `focus` 를 보내면 두 메뉴가 `Standard · Opus 5.6 high`·`Claude · Opus 5.6 · 새 모델` 로 바뀌고 직접 선택(`claude:opus`/xhigh)은 그대로다. 30초 안의 `focus` 는 다시 받지 않는다). Go 쪽은 DOM id 계약만 지킨다. 2026-11-28 이전의 카탈로그·CLI 확인 기록은 git 이력에 있다.

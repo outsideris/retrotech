@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 #
 # Cloudflare Pages build command wrapper.
-# Runs the test suite as a gate, then the build, then notifies Chime (the
-# notification service that fans out to Telegram and Buzz) of the result. A
-# failing test OR build exits non-zero, so Cloudflare marks the deployment
-# failed and the bad version is never published (the previous deploy stays
-# live).
+# Runs the test suite as a gate, then the build, then checks that a production
+# build carries GA4, then notifies Chime (the notification service that fans out
+# to Telegram and Buzz) of the result. A step that fails exits non-zero, so
+# Cloudflare marks the deployment failed and the bad version is never published
+# (the previous deploy stays live).
 #
 # Cloudflare Pages setup:
 #   - Build command:          bash scripts/cf-build.sh
@@ -19,28 +19,9 @@
 #       DEPLOY_WEBHOOK_TOKEN  that inbox's secret (`terrarium inbox url chime`),
 #                             sent as `Authorization: Bearer`. It never goes in
 #                             the URL.
-#   - Set ANALYTICS_ID (GA4 id) for production builds to ship analytics.
 #
 # The token stays in the Pages env var (a secret), never in the repo.
 set -uo pipefail
-
-# Gate: tests must pass before building/deploying. `phase` lets the
-# notification say which step failed.
-phase="test"
-go test ./...
-code=$?
-
-if [ "$code" -eq 0 ]; then
-  phase="build"
-  go run ./cmd/build
-  code=$?
-fi
-
-# Escapes a value for a JSON string. Branch names and commit subjects may
-# carry quotes and backslashes.
-json_escape() {
-  printf '%s' "$1" | tr -d '\001-\037' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
-}
 
 # Cloudflare Pages build-time variables (empty locally). Chime ignores empty
 # fields, so they can always be included.
@@ -53,6 +34,44 @@ case "$branch" in
   main) environment="production" ;;
   *) environment="preview" ;;
 esac
+
+# GA4 measures the production site only, so previews and local builds get no
+# id. The id is no secret (every page shows it). It is set here because it used
+# to be a Pages variable that nobody had entered: the site ran without GA4 from
+# June to December 2026.
+analytics_id=""
+if [ "$environment" = "production" ]; then
+  analytics_id="G-PVJ12C7HR6"
+fi
+
+# Gate: tests must pass before building/deploying. `phase` lets the
+# notification say which step failed.
+phase="test"
+go test ./...
+code=$?
+
+if [ "$code" -eq 0 ]; then
+  phase="build"
+  ANALYTICS_ID="$analytics_id" go run ./cmd/build
+  code=$?
+fi
+
+# Gate: every production page must carry GA4. A site without it looks and works
+# the same, so nothing else would notice.
+if [ "$code" -eq 0 ] && [ "$environment" = "production" ]; then
+  phase="GA4 check"
+  untagged="$(find dist -name '*.html' ! -exec grep -qF "gtag('config','${analytics_id}')" {} \; -print)"
+  if [ -n "$untagged" ]; then
+    printf 'error: pages without GA4:\n%s\n' "$untagged"
+    code=1
+  fi
+fi
+
+# Escapes a value for a JSON string. Branch names and commit subjects may
+# carry quotes and backslashes.
+json_escape() {
+  printf '%s' "$1" | tr -d '\001-\037' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+}
 
 if [ "$code" -eq 0 ]; then
   status="success"

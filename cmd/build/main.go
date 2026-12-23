@@ -37,8 +37,9 @@ func run() error {
 
 	site := builder.Site{
 		Year: time.Now().Year(),
-		// Only the deploy build sets ANALYTICS_ID, so local/CI/preview builds
-		// ship no analytics — keeping them out of the production GA property.
+		// Only the production deploy (scripts/cf-build.sh) sets ANALYTICS_ID, so
+		// local/CI/preview builds ship no analytics — keeping them out of the
+		// production GA property.
 		AnalyticsID: os.Getenv("ANALYTICS_ID"),
 	}
 

@@ -25,11 +25,11 @@ go test ./...         # 단위 + 피드 골든 테스트
 
 - 빌드 산출물은 `dist/` 에 생성되며(`.gitignore` 대상), **Cloudflare Pages**로 배포한다. 자세한 배포·알림은 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 - 별도의 lint 도구는 두지 않는다. `go vet ./...` 으로 정적 검사한다.
-- 분석(GA4)은 `ANALYTICS_ID` 환경변수가 있을 때만 주입된다 — 배포 빌드에서만 설정한다.
+- 분석(GA4)은 운영 배포에만 넣는다. `scripts/cf-build.sh` 가 측정 ID 를 빌드에 넘기고, 빠진 페이지가 있으면 배포를 막는다.
 
 ## 환경 / 외부 의존성
 
-- 분석: GA4(`G-PVJ12C7HR6`) — 배포 빌드에서 `ANALYTICS_ID` 로 주입.
+- 분석: GA4(`G-PVJ12C7HR6`) — 운영 배포에만.
 - 오디오(mp3): `retrotech-episodes.outsider.dev` 에 별도 호스팅(에피소드 프론트매터 `enclosure`).
 - 푸터 아이콘: 인라인 SVG(Font Awesome Free, CC BY 4.0). 외부 요청 없음.
 - 빌드용 `.env` 환경변수는 사용하지 않는다(주요 값은 코드에 상수로 존재).

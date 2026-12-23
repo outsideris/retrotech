@@ -16,11 +16,12 @@
 
 | 항목 | 값 | 비고 |
 | --- | --- | --- |
-| 빌드 명령 | `bash scripts/cf-build.sh` | `go test ./...`(게이트) → `go run ./cmd/build` → 배포 결과를 Chime 으로 통지. **테스트/빌드 실패 시 non-zero 종료 → Cloudflare 가 배포 차단(직전 버전 유지)**. 게이트·알림이 필요 없으면 `go run ./cmd/build` 만으로도 됨 |
+| 빌드 명령 | `bash scripts/cf-build.sh` | `go test ./...`(게이트) → `go run ./cmd/build` → 운영 배포면 GA4 확인(게이트) → 배포 결과를 Chime 으로 통지. **하나라도 실패하면 non-zero 종료 → Cloudflare 가 배포 차단(직전 버전 유지)**. `go run ./cmd/build` 로 바꾸면 게이트·알림뿐 아니라 GA4 도 빠진다 |
 | 출력 디렉터리 | `dist` | `cmd/build` 가 `dist/` 에 생성 |
-| `ANALYTICS_ID` (환경변수, 프로덕션) | GA4 측정 ID(예 `G-PVJ12C7HR6`) | 설정 시에만 GA 스니펫을 주입. 미설정(프리뷰/로컬/CI)이면 분석 코드 미포함 |
 
 > **Go 버전:** `go.mod` 의 `go` 줄 하나로 정한다. 빌드 이미지의 기본 Go 가 그보다 낮으면(v3 이미지는 1.24.3) Go 가 그 버전을 스스로 내려받아 빌드하므로 `GO_VERSION` 환경변수는 **보통 불필요**하다(같은 패턴의 `blog.outsider.ne.kr` 도 미설정으로 빌드된다). 빌드가 Go 버전 문제로 실패할 때만 `GO_VERSION` 으로 고정한다.
+
+> **GA4:** 측정 ID(`G-PVJ12C7HR6`)는 `scripts/cf-build.sh` 에 있다. `CF_PAGES_BRANCH` 가 `main` 일 때만 빌드에 `ANALYTICS_ID` 로 넘기므로 프리뷰·로컬·CI 빌드에는 분석 코드가 없다. 대시보드에 `ANALYTICS_ID` 를 넣어도 쓰지 않는다. **2026-06-21 부터 12-23 까지는 GA4 에 방문 기록이 없다.** 그때는 이 ID 를 대시보드 환경변수로 넣기로 했는데 입력되지 않았고, 빠져도 알려 주는 것이 없었다.
 
 ## 배포 알림 → Chime
 
@@ -29,7 +30,7 @@
 알림 전송은 알림 서비스 **Chime** 이 담당한다(Telegram 과 등급별 Buzz 채널로 함께 보낸다). Chime 은 사설망 안에 있어 인터넷에서 닿지 않으므로, Cloudflare 빌드는 terrarium 의 **공개 수신함**(`https://terrarium-inbox.outsideris.workers.dev/in/chime`)으로 POST 하고 terrarium 이 그것을 Chime 의 `/notify` 로 넘긴다. 이 사이트는 **빌드 종료 코드(0=성공)에 따라** 결과를 보낸다. (2026-10-11 이전에는 Cloudflare Worker `cf-webhook` 의 `/webhook/generic` 으로 보냈다.)
 
 ### 동작 — `scripts/cf-build.sh`
-1. **`go test ./...`(게이트)** → 통과하면 `go run ./cmd/build`. 둘 중 하나라도 실패하면 멈추고 non-zero 로 종료(Cloudflare 는 이 종료 코드로 성공/실패를 판정 → 실패 시 배포 차단, 직전 버전 유지).
+1. **`go test ./...`(게이트)** → 통과하면 `go run ./cmd/build` → 운영 배포면 **모든 HTML 페이지에 GA4 가 있는지 확인(게이트)**. 하나라도 실패하면 멈추고 non-zero 로 종료(Cloudflare 는 이 종료 코드로 성공/실패를 판정 → 실패 시 배포 차단, 직전 버전 유지).
 2. 성공(0)/실패(≠0)에 따라 수신함으로 POST 한다. 인증은 `Authorization: Bearer <수신함 비밀>`, 본문은 Chime 의 알림 필드(최상위 키)다:
    ```json
    {"project":"retrotech","status":"success|failed","level":"info|warn","environment":"production|preview","branch":"<CF_PAGES_BRANCH>","commitSha":"<CF_PAGES_COMMIT_SHA>","commitMessage":"<커밋 제목>","url":"<CF_PAGES_URL, 성공 시에만>","message":"실패 시 <phase> failed (exit N)"}
@@ -41,6 +42,7 @@
 - `environment` 는 `CF_PAGES_BRANCH` 가 `main` 이면 `production`, 그 밖의 브랜치면 `preview` 다.
 - `commitMessage` 는 `git log -1 --pretty=%s` 다. 브랜치 이름과 커밋 제목은 따옴표·백슬래시를 이스케이프하고 제어 문자를 지운 뒤 넣는다.
 - `url` 은 성공했을 때만 넣는다 — 실패한 배포의 주소는 아무것도 서빙하지 않는다.
+- `message` 의 `<phase>` 는 실패한 단계다: `test`, `build`, `GA4 check`. GA4 가 없는 페이지의 이름은 빌드 로그에 나온다.
 - 빈 필드는 Chime 이 생략하므로 항상 포함해 보낸다.
 - 수신함의 `200` 은 **큐에 넣었다**는 뜻이지 채널에 게시했다는 뜻이 아니다. 보통 30초 안에 Chime 으로 넘어가고, 운영 기계가 꺼져 있었으면 다시 뜬 뒤에 간다.
 - 웹훅 전송 실패는 무시한다(15초 제한, 배포 결과에 영향 없음). `DEPLOY_WEBHOOK_URL`·`DEPLOY_WEBHOOK_TOKEN` 중 하나라도 없으면 알림만 건너뛴다.

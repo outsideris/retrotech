@@ -70,7 +70,7 @@ retrotech/
 │  ├─ styles.css           # 테마+보정 CSS 컴파일본(빌드가 /assets/styles.<hash>.css 로 핑거프린트)
 │  └─ _headers             # Cloudflare Pages 응답 헤더(/assets/* 캐시) — DEPLOYMENT.md
 ├─ scripts/
-│  ├─ cf-build.sh          # Cloudflare 빌드 래퍼(go test → go run ./cmd/build → 배포 알림)
+│  ├─ cf-build.sh          # Cloudflare 빌드 래퍼(go test → go run ./cmd/build → GA4 확인 → 배포 알림)
 │  └─ test-research-browser.mjs  # 조사 리더의 브라우저 통합 테스트(Playwright)
 ├─ .github/workflows/ci.yml  # CI: 테스트·빌드·Lighthouse
 ├─ go.mod / go.sum
@@ -236,7 +236,7 @@ go run ./cmd/build
 
 | 통합 | 위치 | 용도 |
 | --- | --- | --- |
-| **Google Analytics 4** | `render_layout.go`(`analyticsTag`) | 방문 분석(`G-PVJ12C7HR6`). `ANALYTICS_ID` 설정 시(배포)만 |
+| **Google Analytics 4** | `render_layout.go`(`analyticsTag`), `scripts/cf-build.sh` | 방문 분석(`G-PVJ12C7HR6`). 운영 배포에서만 스크립트가 `ANALYTICS_ID` 로 빌드에 넘긴다 |
 | **GitHub Sponsors** | `render_layout.go` footer | 후원 버튼 `<iframe>`(전 페이지) |
 | **팟캐스트 플랫폼** | `badges.go`, 각 에피소드 `badges:` | Apple/Spotify/YouTube/RSS 구독 링크 |
 | **오디오 호스팅** | 프론트매터 `enclosure.url` | `retrotech-episodes.outsider.dev/*.mp3` (Cloudflare R2 버킷 `retrotech`) |
@@ -247,7 +247,7 @@ go run ./cmd/build
 ## 배포
 
 - **Cloudflare Pages** git 연동으로 빌드(`bash scripts/cf-build.sh` → `go run ./cmd/build`) 후 `dist/` 를 배포. 운영 도메인 `https://retrotech.outsider.dev`.
-- 프로덕션에 환경변수 `ANALYTICS_ID` 를 설정한다. Go 버전은 `go.mod` 를 따르므로 따로 설정하지 않는다. 배포 알림(Chime) 포함 상세는 → [DEPLOYMENT.md](./DEPLOYMENT.md).
+- GA4 측정 ID 는 `scripts/cf-build.sh` 에, Go 버전은 `go.mod` 에 있어 대시보드에서 설정하지 않는다. 배포 알림(Chime) 포함 상세는 → [DEPLOYMENT.md](./DEPLOYMENT.md).
 - 오디오(mp3)는 `retrotech-episodes.outsider.dev` 에 분리 호스팅.
 
 ## 알려진 제약 / 주의사항
@@ -257,7 +257,7 @@ go run ./cmd/build
 
 ## 테스트
 
-- `go test ./...`. `internal/parser`(프론트매터·날짜·정렬), `internal/builder`(배지·**피드 골든**·**발행된 회차의 계약**·**접근성/성능 불변식** `a11y_perf_test.go`), `internal/editor`·`internal/research`(저장·HTTP·AI 요청). 화면 규칙은 `node --test`. 상세는 [TESTS.md](./TESTS.md), 검증 기준은 [QUALITY_GATE.md](./QUALITY_GATE.md).
+- `go test ./...`. `internal/parser`(프론트매터·날짜·정렬), `internal/builder`(배지·**피드 골든**·**발행된 회차의 계약**·**접근성/성능 불변식** `a11y_perf_test.go`), `internal/editor`·`internal/research`(저장·HTTP·AI 요청), `cmd/build`(배포 스크립트의 GA4 확인). 화면 규칙은 `node --test`. 상세는 [TESTS.md](./TESTS.md), 검증 기준은 [QUALITY_GATE.md](./QUALITY_GATE.md).
 - **접근성/성능 CI**: 마크업 불변식(`go test`, 무의존성)에 더해 Lighthouse CI(`.lighthouserc.json`, `lighthouse` 잡)가 빌드본을 실제 감사한다 — 접근성/SEO/Best-Practices=100 하드 게이트. 측정·근거는 [PERFORMANCE.md](./PERFORMANCE.md).
 
 ## 로컬 연구 보고서 리더
