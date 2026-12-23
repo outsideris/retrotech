@@ -196,15 +196,13 @@ func doubleQuote(s string) string {
 type badgeKV struct{ key, val string }
 
 // nonEmptyBadges returns the set badge deep links in parser.Badges field order
-// (apple, youtube, spotify, google, rss). Empty entries are dropped so the YAML
-// omits them, matching the omitempty source convention.
+// (apple, youtube, spotify). Empty entries are dropped so the YAML omits them,
+// matching the omitempty source convention.
 func nonEmptyBadges(b parser.Badges) []badgeKV {
 	all := []badgeKV{
 		{"apple", b.Apple},
 		{"youtube", b.YouTube},
 		{"spotify", b.Spotify},
-		{"google", b.Google},
-		{"rss", b.RSS},
 	}
 	var out []badgeKV
 	for _, kv := range all {

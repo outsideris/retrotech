@@ -265,8 +265,6 @@ function fillForm(f) {
   set("f-apple", b.Apple);
   set("f-youtube", b.YouTube);
   set("f-spotify", b.Spotify);
-  set("f-google", b.Google);
-  set("f-rss", b.RSS);
 
   const structured = f.structured !== false;
   toggleBody(structured);
@@ -296,8 +294,6 @@ function readForm() {
       Apple: get("f-apple").trim(),
       YouTube: get("f-youtube").trim(),
       Spotify: get("f-spotify").trim(),
-      Google: get("f-google").trim(),
-      RSS: get("f-rss").trim(),
     },
     structured: state.structured,
     intro: clean(get("f-intro")),

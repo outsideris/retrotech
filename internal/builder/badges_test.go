@@ -7,7 +7,7 @@ import (
 	"github.com/outsideris/retrotech/internal/parser"
 )
 
-func TestRenderBadgesDefaultsShowRSS(t *testing.T) {
+func TestRenderBadgesDefaults(t *testing.T) {
 	got := RenderBadges(parser.Badges{})
 	for _, want := range []string{
 		`<div class="badges">`,
@@ -17,25 +17,12 @@ func TestRenderBadgesDefaultsShowRSS(t *testing.T) {
 		`src="/badges/apple.svg"`,
 		`src="/badges/youtube.svg"`,
 		`src="/badges/spotify.svg"`,
-		`src="/badges/rss.svg"`, // no google → RSS badge
+		`src="/badges/rss.svg"`,
 		`href="/feed.xml"`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
 		}
-	}
-	if strings.Contains(got, "google.svg") {
-		t.Errorf("RSS badge expected, found Google badge:\n%s", got)
-	}
-}
-
-func TestRenderBadgesGoogleReplacesRSS(t *testing.T) {
-	got := RenderBadges(parser.Badges{Google: "https://podcasts.google.com/feed/x"})
-	if !strings.Contains(got, "src=\"/badges/google.svg\"") {
-		t.Errorf("expected Google badge:\n%s", got)
-	}
-	if strings.Contains(got, "rss.svg") {
-		t.Errorf("RSS badge should be absent when Google is set:\n%s", got)
 	}
 }
 

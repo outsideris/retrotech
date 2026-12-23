@@ -37,15 +37,11 @@ type Enclosure struct {
 }
 
 // Badges holds the per-episode subscription deep links. Empty fields fall back
-// to the show-level defaults in the badges renderer (the same defaults the old
-// components/Badges.tsx baked in); when Google is empty the renderer shows the
-// RSS badge instead — identical rule to the React component.
+// to the show-level defaults in the badges renderer.
 type Badges struct {
 	Apple   string `yaml:"apple,omitempty"`
 	YouTube string `yaml:"youtube,omitempty"`
 	Spotify string `yaml:"spotify,omitempty"`
-	Google  string `yaml:"google,omitempty"`
-	RSS     string `yaml:"rss,omitempty"`
 }
 
 // Chapter is one chapter marker of an episode: where it starts and what it

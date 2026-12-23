@@ -38,7 +38,7 @@ retrotech/
 │  ├─ builder/
 │  │  ├─ feed.go           # iTunes RSS 피드 생성(encoding 문자열)
 │  │  ├─ feed_test.go      #   형식 골든(testdata/episodes → feed.golden.xml) + 발행된 회차의 계약(published-items.tsv)
-│  │  ├─ badges.go         # 구독 배지(Apple/YouTube/Spotify/Google|RSS) HTML
+│  │  ├─ badges.go         # 구독 배지(Apple/YouTube/Spotify/RSS) HTML
 │  │  ├─ render.go         # 페이지 빌더 + goldmark + 프로즈 후처리
 │  │  ├─ render_layout.go  # 페이지 셸·head·메타·footer·날짜
 │  │  └─ render_assets.go  # 다크모드 스크립트·아이콘 SVG·인라인 스타일
@@ -96,7 +96,6 @@ retrotech/
     apple: "..."              #   쇼/채널 링크로 폴백(홈 루트 아이콘과 동일).
     youtube: "..."            #   발행 직후엔 통째로 비워두고, 플랫폼에 에피소드가
     spotify: "..."            #   등록되면 딥링크를 하나씩 채운다.
-    # google 이 있으면 Google 배지, 없으면 RSS 배지
   chapters:                   # (선택) 챕터 마커. 재생 순서대로, 첫 챕터는 "00:00" 권장
     - start: "00:00"          #   "MM:SS" 또는 "HH:MM:SS"(선두 필드는 미패딩·60 이상 허용)
       title: 인트로           #   잘못된 start·빈 title 은 빌드 실패(LoadEpisode 검증)
@@ -230,7 +229,7 @@ go run ./cmd/build
 | --- | --- | --- |
 | **Google Analytics 4** | `render_layout.go`(`<!-- @analytics -->` 주입) | 방문 분석(`G-PVJ12C7HR6`). `ANALYTICS_ID` 설정 시(배포)만 |
 | **GitHub Sponsors** | `render_layout.go` footer | 후원 버튼 `<iframe>`(전 페이지) |
-| **팟캐스트 플랫폼** | `badges.go`, 각 에피소드 `badges:` | Apple/Spotify/YouTube/Google/RSS 구독 링크 |
+| **팟캐스트 플랫폼** | `badges.go`, 각 에피소드 `badges:` | Apple/Spotify/YouTube/RSS 구독 링크 |
 | **오디오 호스팅** | 프론트매터 `enclosure.url` | `retrotech-episodes.outsider.dev/*.mp3` (Cloudflare R2 버킷 `retrotech`) |
 | **wrangler CLI** | `internal/editor/audio.go`(에디터 앱 전용) | 에디터의 mp3 → R2 업로드(`r2 object put`). `wrangler login` 자체 인증 |
 | **llm-gateway** | `internal/llmgateway`, `internal/editor/assist`(에디터·조사 리더) | Claude·Codex CLI 실행·모델 목록·로그인·한도·오류 코드. 각 Mac 에 terrarium 으로 설치된 로컬 게이트웨이의 유닉스 소켓 |
