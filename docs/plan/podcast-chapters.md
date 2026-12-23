@@ -1,7 +1,7 @@
 # 팟캐스트 챕터(타임스탬프) — 구현 계획/기록
 
 > 상태: **구현 완료(2026-08-01)** — 챕터 데이터 입력은 회차별로 저자가 진행.
-> 관련: [DESIGN.md](../DESIGN.md)(온사이트 재생기 미제공 결정), [ARCHITECURE.md](../ARCHITECURE.md)(피드 챕터 반영 경로), [TODO.md](../TODO.md) Phase 9.
+> 관련: [DESIGN.md](../DESIGN.md)(온사이트 재생기 미제공 결정), [ARCHITECTURE.md](../ARCHITECTURE.md)(피드 챕터 반영 경로), 이슈 [6](https://github.com/outsideris/retrotech/issues/6)·[7](https://github.com/outsideris/retrotech/issues/7).
 
 ## 목표
 
@@ -52,6 +52,6 @@
 
 ## 남은 질문 / 후속
 
-- 회차별 실제 챕터 타임스탬프 입력(저자 작업, [TODO.md](../TODO.md) Phase 9).
+- 회차별 실제 챕터 타임스탬프 입력(저자 작업, [이슈 6](https://github.com/outsideris/retrotech/issues/6)).
 - (선택) 에피소드 페이지에 정적 챕터 목차 표시 — 필요해지면 `render.go` 에 추가.
 - (선택) MP3 자체에 ID3 챕터 삽입 — 사이트 빌드 밖(오디오 제작 단계)의 작업.

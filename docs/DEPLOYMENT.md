@@ -1,6 +1,6 @@
 # Deployment — RetroTech
 
-> 배포 방식과 배포 알림(Chime → Telegram·Buzz) 정리. 구조/구성은 [ARCHITECURE.md](./ARCHITECURE.md).
+> 배포 방식과 배포 알림(Chime → Telegram·Buzz) 정리. 구조/구성은 [ARCHITECTURE.md](./ARCHITECTURE.md).
 
 ## 배포 개요
 
@@ -10,6 +10,7 @@
 - **CI:** GitHub Actions(`.github/workflows/ci.yml`)가 push(main)/PR 마다 두 잡을 실행한다. ① `test`: `go vet`·`go test`(피드 골든 + 접근성/성능 불변식)·`go run ./cmd/build`. ② `lighthouse`: 빌드 후 `cmd/serve` 를 띄워 Lighthouse 감사(`.lighthouserc.json`) — 접근성/SEO/Best-Practices=100 하드 게이트, 성능·CLS 경고. 배포 자체는 Cloudflare Pages 가 git 연동으로 처리한다. 자세한 접근성/성능 검증은 [PERFORMANCE.md](./PERFORMANCE.md).
 - `dist/` 는 `.gitignore` 대상 — 저장소에 포함되지 않고 매 배포 시 빌드한다.
 - **정적 자산 캐시:** 저장소의 `public/_headers` 가 캐시 정책을 지정한다(Cloudflare Pages 가 대시보드 설정 없이 자동 적용): 콘텐츠 해시 자산 `/assets/*`(해시 스타일시트)는 1년 `immutable`, `/badges/*` 는 30일, `/images/*` 는 1주(URL 고정이라 immutable 대신 적당 TTL — 변경 시 최대 1주 stale 또는 캐시 purge). 파비콘류는 기본 TTL. 배경/대안은 [PERFORMANCE.md](./PERFORMANCE.md) 참고.
+- **압축:** Cloudflare 가 알아서 한다. 2026-12-23 운영 사이트에서 HTML·피드·CSS·배지 SVG 가 brotli 와 gzip 으로 오고, 캐시 헤더가 `_headers` 와 같음을 확인했다.
 
 ## 빌드 설정 (Cloudflare Pages 대시보드)
 

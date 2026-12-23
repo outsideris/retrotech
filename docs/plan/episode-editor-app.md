@@ -1,7 +1,7 @@
 # 에피소드 관리 데스크톱 앱 (RetroTech Editor)
 
 > 에피소드를 마크다운 파일을 직접 편집하지 않고 폼으로 관리하는 데스크톱 앱.
-> 구조·구성 요약은 [ARCHITECURE.md](../ARCHITECURE.md#에피소드-관리-데스크톱-앱-retrotech-editor),
+> 구조·구성 요약은 [ARCHITECTURE.md](../ARCHITECTURE.md#에피소드-관리-데스크톱-앱-retrotech-editor),
 > 도메인/UX 의도는 [DESIGN.md](../DESIGN.md#에피소드-관리-데스크톱-앱-에디터), 테스트는 [TESTS.md](../TESTS.md).
 > 참고 구현: `blog.outsider.ne.kr` 의 Electron 글쓰기 도구.
 
@@ -208,7 +208,7 @@ npm run dist                      # → dist/mac-arm64/RetroTech Editor.app (로
 
 ## 테스트 (상세: [TESTS.md](../TESTS.md))
 
-- `compose_test.go` — 23편 전수 라운드트립(프론트매터 값 동일 + 구조화 본문 바이트 동일 +
+- `compose_test.go` — 전체 회차 라운드트립(프론트매터 값 동일 + 구조화 본문 바이트 동일 +
   `BuildFeed` 바이트 동일), 블록 스칼라 chomping, `parseLinkItem` 가역성, 빈 섹션 생략.
 - `store_test.go` — CRUD·중복·미존재·unsafe id(path traversal)·본문 id 무시.
 - `editor_test.go` — HTTP 핸들러 전수·에러 코드·미리보기·UI/자산 서빙.

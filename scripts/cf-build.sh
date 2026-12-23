@@ -10,8 +10,9 @@
 # Cloudflare Pages setup:
 #   - Build command:          bash scripts/cf-build.sh
 #   - Build output directory: dist
-#   - Go is auto-detected from go.mod (no GO_VERSION needed; set it only if a
-#     build fails on the Go version).
+#   - The Go version comes from go.mod: when the image's own Go is older, the go
+#     command downloads the one named there. Set GO_VERSION only if a build
+#     fails on the Go version.
 #   - Environment variables (encrypted), both required for the notification:
 #       DEPLOY_WEBHOOK_URL    terrarium's public inbox address for Chime:
 #                             https://terrarium-inbox.outsideris.workers.dev/in/chime

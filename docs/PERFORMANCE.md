@@ -1,7 +1,7 @@
 # Performance — RetroTech (감사 결과)
 
 > 최초 측정 2026-06-14(마이그레이션 전 Next/Nextra). **2026-06-16 전면 갱신** — Go 정적 생성기 전환 + 접근성/성능 최적화 반영.
-> 구조·구성은 [ARCHITECURE.md](./ARCHITECURE.md), 배포/호스팅은 [DEPLOYMENT.md](./DEPLOYMENT.md), 개선 백로그는 [TODO.md](./TODO.md).
+> 구조·구성은 [ARCHITECTURE.md](./ARCHITECTURE.md), 배포/호스팅은 [DEPLOYMENT.md](./DEPLOYMENT.md), 남은 작업은 [GitHub 이슈](https://github.com/outsideris/retrotech/issues).
 
 ## 현재 상태 (마이그레이션 후)
 

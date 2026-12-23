@@ -38,7 +38,7 @@ go test ./...         # 단위 + 피드 골든 테스트
 
 마크다운을 직접 쓰는 대신 **에디터 데스크톱 앱**(아래)으로 폼에서 관리하길 권한다. 직접 작성한다면:
 
-1. `content/episodes/<id>.md` 생성(예: `2h.md`). 프론트매터 스키마는 [docs/ARCHITECURE.md](docs/ARCHITECURE.md#라우팅--콘텐츠-모델).
+1. `content/episodes/<id>.md` 생성(예: `2h.md`). 프론트매터 스키마는 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#라우팅--콘텐츠-모델).
 2. 본문 끝부분에 `<!--badges-->` 마커(구독 배지 위치)를 두고, 레퍼런스는 `## 레퍼런스:` 헤딩 +
    일반 마크다운 리스트로 작성한다(빌더가 자동으로 `.refs` 스타일 적용).
 3. 회차별 구독 딥링크는 프론트매터 `badges:` 에 넣는다. **발행 직후엔 비워둬도 된다** — 비운
@@ -82,15 +82,16 @@ npm run dist                      # 패키징 → dist/mac-arm64/RetroTech Edito
 
 | 문서 | 내용 |
 | --- | --- |
-| [docs/ARCHITECURE.md](docs/ARCHITECURE.md) | 아키텍처·구성·빌드 파이프라인·외부 통합·주의사항 |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 아키텍처·구성·빌드 파이프라인·외부 통합·주의사항 |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | 배포(Cloudflare Pages)·빌드 설정·배포 알림 |
 | [docs/DESIGN.md](docs/DESIGN.md) | 제품/기획 의도, UX, 도메인 규칙, 의사결정 |
 | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | 성능 감사 결과와 개선 우선순위 |
-| [docs/TODO.md](docs/TODO.md) | 개선 백로그(Phase/Todo) |
 | [docs/QUALITY_GATE.md](docs/QUALITY_GATE.md) | 빌드/검증 기준 |
 | [docs/TESTS.md](docs/TESTS.md) | 테스트 현황과 후보 |
 | [docs/plan/](docs/plan/) | 상세 구현 계획(Go 마이그레이션 등) |
 | [docs/worklog/](docs/worklog/) | 월별 작업 로그 |
+
+남은 작업은 [GitHub 이슈](https://github.com/outsideris/retrotech/issues)에서 관리한다.
 
 ## 로컬 보고서 추가 조사
 

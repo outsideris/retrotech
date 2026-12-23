@@ -1,7 +1,7 @@
 # Plan — Go 정적 생성기로 마이그레이션 (Nextra/Next 제거)
 
 > 상태: **완료** (구현·검증·문서 반영 완료) · 결정/완료일 2026-06-16
-> 관련 문서: [ARCHITECURE.md](../ARCHITECURE.md), [DESIGN.md](../DESIGN.md), [DEPLOYMENT.md](../DEPLOYMENT.md), [QUALITY_GATE.md](../QUALITY_GATE.md), [TODO.md](../TODO.md) Phase 6
+> 관련 문서: [ARCHITECTURE.md](../ARCHITECTURE.md), [DESIGN.md](../DESIGN.md), [DEPLOYMENT.md](../DEPLOYMENT.md), [QUALITY_GATE.md](../QUALITY_GATE.md)
 > 참고 구현: `blog.outsider.ne.kr` — 같은 저자의 Go 정적 블로그 빌더(동일 패턴을 차용한다)
 
 ---
@@ -195,7 +195,7 @@ go run ./cmd/build
 
 > raw `<...>` 텍스트(예: 본문의 `<angular…>` 2곳)는 plain Markdown이 MDX보다 너그럽게 처리한다(이점).
 
-## 7. 단계별 계획 (Phase) — TODO.md Phase 6과 연동
+## 7. 단계별 계획 (Phase)
 
 각 Phase는 **독립 커밋 단위**다. 안전을 위해 **Go 생성기를 기존 Next와 병행 구축** → 패리티 달성 후 마지막에 Next 제거(11장 병행/롤백).
 
@@ -206,7 +206,7 @@ go run ./cmd/build
 - **E. "똑같은 형태"(CSS·다크모드·푸터)** — 테마 CSS 복제 + 다크모드 + GA 마커. 스크린샷 diff로 시각 패리티 확인(I3).
 - **F. 콘텐츠 일괄 이관** — 24편 `.mdx`→`content/episodes/*.md` 전량 변환. 골든·시각 회귀 재확인.
 - **G. 빌드/배포/CI 전환** — `_headers`/robots/ads 복사, (선택)minify, `ci.yml`을 `go vet`+`go test`+`go run ./cmd/build`로, 배포를 GitHub Actions 빌드 → `wrangler pages deploy dist`로. [DEPLOYMENT.md](../DEPLOYMENT.md) 갱신.
-- **H. Next 제거 & 문서 정리** — `pages/`·`components/`·`theme.config.js`·`next.config.js`·`package.json`·`node_modules`·vitest 제거. ARCHITECURE/DESIGN/QUALITY_GATE/TESTS 갱신.
+- **H. Next 제거 & 문서 정리** — `pages/`·`components/`·`theme.config.js`·`next.config.js`·`package.json`·`node_modules`·vitest 제거. ARCHITECTURE/DESIGN/QUALITY_GATE/TESTS 갱신.
 
 ## 8. 검증 / 품질 게이트 (신규 — Go 기준)
 

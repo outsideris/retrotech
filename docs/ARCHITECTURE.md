@@ -31,39 +31,48 @@ retrotech/
 ├─ cmd/
 │  ├─ build/main.go        # 빌드 진입점: content+public → dist (페이지·피드·자산)
 │  ├─ serve/main.go        # 로컬 미리보기 서버(clean URL 해석)
-│  └─ app/main.go          # 에디터 데스크톱 앱의 HTTP 사이드카(loopback, EDITOR_PORT 출력)
+│  ├─ app/                 # 에디터 데스크톱 앱의 HTTP 사이드카(loopback, EDITOR_PORT 출력)·로그인 셸 PATH
+│  └─ research/main.go     # 조사 리더 실행기(보고서 폴더를 로컬에서 연다)
 ├─ internal/
-│  ├─ parser/              # 프론트매터 분리·YAML 파싱·에피소드 로드/정렬
-│  │  └─ parser.go         #   Frontmatter/Episode 모델, SortEpisodes
-│  ├─ builder/
-│  │  ├─ feed.go           # iTunes RSS 피드 생성(encoding 문자열)
-│  │  ├─ feed_test.go      #   형식 골든(testdata/episodes → feed.golden.xml) + 발행된 회차의 계약(published-items.tsv)
-│  │  ├─ badges.go         # 구독 배지(Apple/YouTube/Spotify/RSS) HTML
-│  │  ├─ render.go         # 페이지 빌더 + goldmark + 프로즈 후처리
-│  │  ├─ render_layout.go  # 페이지 셸·head·메타·footer·날짜
-│  │  └─ render_assets.go  # 다크모드 스크립트·아이콘 SVG·인라인 스타일
-│  └─ editor/              # 에피소드 관리 앱 백엔드(아래 "에피소드 관리 데스크톱 앱")
-│     ├─ form.go           #   EpisodeForm↔에피소드 변환(본문 무손실 구조화)
-│     ├─ compose.go        #   EpisodeForm → 마크다운(블록 스칼라·고정 키 순서)
-│     ├─ store.go          #   에피소드 파일 CRUD·슬러그 검증·atomic write
-│     ├─ drafts.go         #   초안(JSON) 저장·발행(content/drafts → content/episodes)
-│     ├─ editor.go         #   HTTP mux·JSON API·미리보기, //go:embed assets
-│     ├─ assist/           #   llm-gateway 요청·모델 선택지 — Assist 사이드바·조사 리더의 AI 호출
-│     └─ assets/           #   임베드 폼 SPA(index.html·app.js·app.css)
+│  ├─ parser/parser.go     # 프론트매터 분리·YAML 파싱·날짜와 챕터 검사·에피소드 로드/정렬
+│  ├─ builder/             # 페이지·피드 생성
+│  │  ├─ render.go         #   페이지 빌더 + goldmark + 프로즈 후처리, 사이트 주소(SiteURL)
+│  │  ├─ render_layout.go  #   페이지 셸·head·메타·GA4·footer·날짜
+│  │  ├─ render_assets.go  #   다크모드 스크립트·아이콘 SVG·인라인 스타일
+│  │  ├─ badges.go         #   구독 배지(Apple/YouTube/Spotify/RSS) HTML
+│  │  ├─ feed.go           #   iTunes RSS 피드(문자열로 생성)
+│  │  ├─ chapters.go       #   챕터 JSON·피드 설명에 붙는 타임스탬프
+│  │  ├─ sitemap.go        #   sitemap.xml
+│  │  └─ testdata/         #   피드 형식 골든(episodes → feed.golden.xml), 발행된 회차의 계약(published-items.tsv)
+│  ├─ editor/              # 에피소드 관리 앱 백엔드(아래 "에피소드 관리 데스크톱 앱")
+│  │  ├─ editor.go         #   HTTP mux·JSON API·미리보기·출처 검사, //go:embed assets
+│  │  ├─ form.go           #   EpisodeForm↔에피소드 변환(본문 무손실 구조화)
+│  │  ├─ compose.go        #   EpisodeForm → 마크다운(블록 스칼라·고정 키 순서)
+│  │  ├─ derive.go         #   요약·피드 설명 파생
+│  │  ├─ store.go          #   에피소드 파일 CRUD·슬러그 검증·atomic write
+│  │  ├─ drafts.go         #   초안(JSON) 저장·발행(content/drafts → content/episodes)
+│  │  ├─ audio.go          #   mp3 업로드(wrangler → R2)·공개 주소 확인
+│  │  ├─ assist/           #   llm-gateway 요청·모델 선택지·대본 분석(링크 추출·페이지 제목)·추가 조사
+│  │  ├─ assets/           #   임베드 폼 SPA(index.html·app.js·app.css, DOM 을 모르는 규칙 모듈 *.mjs)
+│  │  └─ jstest/           #   *.mjs 의 테스트(node --test). 바이너리에 들어가지 않는다
+│  ├─ research/            # 조사 리더 백엔드(아래 "로컬 연구 보고서 리더"), 임베드 화면 assets/
 │  └─ llmgateway/          # llm-gateway Go 클라이언트(게이트웨이 USAGE.md 의 복사본) + gatewaytest(가짜 게이트웨이)
 ├─ desktop/                # Electron 래퍼(앱 셸). server-bin/node_modules/dist 는 gitignore
 │  ├─ main.js              #   창·폴더 선택·서버 spawn·생명주기
+│  ├─ restart-policy.js    #   사이드카 재시작 정책(+ 테스트)
 │  ├─ package.json         #   electron + electron-builder(build:server/start/dist)
 │  └─ icons/               #   앱 아이콘(public/images/cover 에서 생성)
 ├─ content/
-│  ├─ episodes/            # *.md (프론트매터 + 본문). 0, 1a…1n, 2a…2g, 250127-breaks
+│  ├─ episodes/            # *.md (프론트매터 + 본문). 0, 1a…, 2a…, 시즌 외 회차(250127-breaks)
 │  └─ drafts/              # 에디터 초안 *.json (gitignore·로컬 작업 상태, 발행 전까지 비공개)
 ├─ public/                 # 정적 자산. 빌드가 dist/ 루트로 복사
 │  ├─ images/ badges/ favicon.* site.webmanifest robots.txt ads.txt
 │  ├─ styles.css           # 테마+보정 CSS 컴파일본(빌드가 /assets/styles.<hash>.css 로 핑거프린트)
 │  └─ _headers             # Cloudflare Pages 응답 헤더(/assets/* 캐시) — DEPLOYMENT.md
 ├─ scripts/
-│  └─ cf-build.sh          # Cloudflare 빌드 래퍼(go run ./cmd/build + 배포 알림)
+│  ├─ cf-build.sh          # Cloudflare 빌드 래퍼(go test → go run ./cmd/build → 배포 알림)
+│  └─ test-research-browser.mjs  # 조사 리더의 브라우저 통합 테스트(Playwright)
+├─ .github/workflows/ci.yml  # CI: 테스트·빌드·Lighthouse
 ├─ go.mod / go.sum
 └─ dist/                   # 빌드 산출물(gitignore). 배포 대상.
 ```
@@ -72,7 +81,7 @@ retrotech/
 
 - **빌드가 URL→파일을 결정한다.** `content/episodes/2g.md` → `dist/episodes/2g.html` → URL `/episodes/2g`(Cloudflare Pages 가 `.html` 생략 서빙). 평면 `.html` 파일을 emit 한다(이전 Next 정적 익스포트와 동일 경로).
   - `/` → `dist/index.html`, `/episodes` → `dist/episodes.html`, `404` → `dist/404.html`.
-- **에피소드 식별자 규칙.** `시즌숫자 + 알파벳`(`1a`~`1n`, `2a`~`2g`). `0` 은 0화(소개/예고). 날짜 기반(`250127-breaks`)은 정규 시즌 외 회차. 파일명이 곧 id·slug 다.
+- **에피소드 식별자 규칙.** `시즌숫자 + 알파벳`(`1a`, `1b`, …, `2a`, …). `0` 은 0화(소개/예고). 날짜 기반(`250127-breaks`)은 정규 시즌 외 회차. 파일명이 곧 id·slug 다.
 - **에피소드 프론트매터 스키마**:
 
   ```yaml
@@ -119,7 +128,7 @@ go run ./cmd/build
   └─ 7) sitemap.xml 생성 → dist/sitemap.xml
 ```
 
-- 산출물: `dist/` (HTML 26개 = 홈 + /episodes + 에피소드 23개 + /404, + feed.xml + sitemap.xml + 자산). `chapters:` 를 선언한 에피소드가 있으면 `episodes/<id>.chapters.json` 이 추가된다. 빌드 ~45ms.
+- 산출물: `dist/` (HTML = 홈 + /episodes + 에피소드 편수 + /404, + feed.xml + sitemap.xml + 자산). `chapters:` 를 선언한 에피소드가 있으면 `episodes/<id>.chapters.json` 이 추가된다. 빌드는 수십 ms 걸린다.
 - **sitemap.xml**(`internal/builder/sitemap.go`): 홈·/episodes·각 에피소드 URL 을 `encoding/xml` 로 생성. 랜딩(홈·/episodes)의 `lastmod` 는 최신 에피소드 날짜라 새 에피소드 추가 시 자동 반영. `public/robots.txt` 가 이 사이트맵을 가리킨다. 404·feed 는 제외.
 - SSR/ISR/API 가 없는 순수 정적 산출이다.
 
@@ -132,7 +141,7 @@ go run ./cmd/build
 - **마크다운 heading**(h2–h6): `subheading-h{n}` 클래스 + 퍼머링크 anchor(id 는 github-slugger 규칙).
 - **`<!--badges-->` 마커**: `badges:` 프론트매터로 구성한 배지 블록으로 치환.
 
-페이지 셸은 재사용한 테마 CSS(`/assets/styles.<hash>.css`)를 참조하고, footer 를 `nx-prose` article 안에 둔다(테마와 동일). 다크모드는 프레임워크 없이 인라인 스크립트 두 개(첫 페인트 전 테마 적용 + 토글 영속화)와 해/달 아이콘 스왑 CSS 로 구현한다.
+페이지 셸은 재사용한 테마 CSS(`/assets/styles.<hash>.css`)를 참조하고, footer 를 `rt-prose` article 안에 둔다(테마와 동일). 다크모드는 프레임워크 없이 인라인 스크립트 두 개(첫 페인트 전 테마 적용 + 토글 영속화)와 해/달 아이콘 스왑 CSS 로 구현한다.
 
 ## RSS / 팟캐스트 피드(`internal/builder/feed.go`)
 
@@ -143,14 +152,14 @@ go run ./cmd/build
 - **아이템 `<description>` 은 HTML 이고, 그 HTML 은 md 에 저장된다.** 팟캐스트 앱은 description 을 HTML 로 렌더하므로 평문 줄바꿈이 공백으로 뭉개진다(Apple Podcasts 에서 description2 블록이 요약 문단에 붙어 나오던 원인).
   - 프론트매터 **`feedDescription`** 이 피드로 나갈 HTML 을 그대로 담는다 — 에디터가 저장 시 `description` + `description2` 에서 파생해 기록하므로(`internal/editor/derive.go` 의 `deriveFeedDescription`) md 만 봐도 구독자가 받는 내용이 보인다. `description`·`description2` 는 사람이 읽는 평문 소스로 남는다(사이트 목록 페이지는 계속 `description` 을 쓴다).
   - 변환기는 `builder.DescriptionHTML`: 빈 줄로 나뉜 블록 → `<p>`, 블록 안 줄바꿈 → `<br/>`, 맨 URL → `<a href>`. 텍스트는 `&`·`<`·`>` 만 이스케이프하고(따옴표·아포스트로피는 그대로 — 태그만 걷어내는 앱에서 `&#39;` 로 보이는 것 방지) 전체는 CDATA 안에 그대로 실린다.
-  - `feedDescription` 이 없는 파일(필드 도입 전에 쓰인 기존 회차)은 빌드 시 `description`+`description2` 를 같은 방식으로 변환해 폴백한다 — 기존 24편은 손대지 않아도 동일한 결과가 나온다.
+  - `feedDescription` 이 없는 파일(필드 도입 전에 쓰인 기존 회차)은 빌드 시 `description`+`description2` 를 같은 방식으로 변환해 폴백한다 — 기존 회차는 손대지 않아도 동일한 결과가 나온다.
   - 챕터 줄은 저장된 HTML 이 아니라 **항상 빌더가** 뒤에 문단으로 덧붙인다(챕터는 별도 프론트매터 목록이므로 챕터만 고쳐도 `feedDescription` 을 다시 만들 필요가 없다).
   - **`gen-rss.js` 대비 의도적 divergence** — 구독자 계약(guid/enclosure/pubDate)은 불변.
 - **챕터(타임스탬프).** 프론트매터 `chapters:` 가 있는 에피소드는 두 경로로 피드에 반영된다(`internal/builder/chapters.go`):
   - **Podcasting 2.0**: `episodes/<id>.chapters.json`(`{"version":"1.2.0","chapters":[{"startTime":초,"title":…}]}`) 생성 + 아이템에 `<podcast:chapters url=… type="application/json+chapters"/>`. 지원 앱(Overcast·Pocket Casts 등)은 챕터 목록/탭 이동 UI 를 보여준다.
   - **폴백**: 아이템 `<description>` 끝에 `MM:SS 제목` 줄을 덧붙인다(HTML 변환 후엔 자체 `<p>` 안의 `<br/>` 구분 줄) — Apple Podcasts·Spotify·YouTube 가 자동으로 클릭 가능한 타임스탬프로 인식.
   - `xmlns:podcast` 네임스페이스는 **챕터 선언 에피소드가 하나라도 있을 때만** 선언한다.
-- **하드코딩:** `SITE_URL = 'https://retrotech.outsider.dev'`(`feed.go`/`cmd/build`).
+- **사이트 주소:** 피드·사이트맵·공유 이미지 주소가 모두 상수 `builder.SiteURL`(`render.go`)을 쓴다.
 
 ## 에피소드 관리 데스크톱 앱 (RetroTech Editor)
 
@@ -227,7 +236,7 @@ go run ./cmd/build
 
 | 통합 | 위치 | 용도 |
 | --- | --- | --- |
-| **Google Analytics 4** | `render_layout.go`(`<!-- @analytics -->` 주입) | 방문 분석(`G-PVJ12C7HR6`). `ANALYTICS_ID` 설정 시(배포)만 |
+| **Google Analytics 4** | `render_layout.go`(`analyticsTag`) | 방문 분석(`G-PVJ12C7HR6`). `ANALYTICS_ID` 설정 시(배포)만 |
 | **GitHub Sponsors** | `render_layout.go` footer | 후원 버튼 `<iframe>`(전 페이지) |
 | **팟캐스트 플랫폼** | `badges.go`, 각 에피소드 `badges:` | Apple/Spotify/YouTube/RSS 구독 링크 |
 | **오디오 호스팅** | 프론트매터 `enclosure.url` | `retrotech-episodes.outsider.dev/*.mp3` (Cloudflare R2 버킷 `retrotech`) |
@@ -238,17 +247,17 @@ go run ./cmd/build
 ## 배포
 
 - **Cloudflare Pages** git 연동으로 빌드(`bash scripts/cf-build.sh` → `go run ./cmd/build`) 후 `dist/` 를 배포. 운영 도메인 `https://retrotech.outsider.dev`.
-- 대시보드에 `GO_VERSION` 환경변수가 필요하고, 프로덕션에 `ANALYTICS_ID` 를 설정한다. 배포 알림(Chime) 포함 상세는 → [DEPLOYMENT.md](./DEPLOYMENT.md).
+- 프로덕션에 환경변수 `ANALYTICS_ID` 를 설정한다. Go 버전은 `go.mod` 를 따르므로 따로 설정하지 않는다. 배포 알림(Chime) 포함 상세는 → [DEPLOYMENT.md](./DEPLOYMENT.md).
 - 오디오(mp3)는 `retrotech-episodes.outsider.dev` 에 분리 호스팅.
 
 ## 알려진 제약 / 주의사항
 
-1. **`SITE_URL` 하드코딩.** `feed.go` 와 `cmd/build` 에 도메인이 상수로 존재한다.
+1. **도메인이 코드에 있다.** 바꾸려면 `builder.SiteURL` 과 함께 `public/robots.txt` 의 사이트맵 주소, 홈 본문의 피드 주소(`render.go`), 에디터가 만드는 레퍼런스 주소(`draft-form.mjs`)도 고친다. 피드의 `guid` 도 바뀌므로 구독자 계약을 먼저 확인한다.
 2. **이전 빌드 산출물과의 미세 차이**(비가시): 페이지 HTML 은 프레임워크 JS 를 제거했고, 일부 속성(`data-nimg` 등)·엔티티 인코딩(`'`↔`&#x27;`)이 다르다. 시각·동작은 동일(스크린샷 검증). 피드만 바이트 패리티.
 
 ## 테스트
 
-- `go test ./...`. `internal/parser`(프론트매터·정렬), `internal/builder`(배지·**피드 골든**·**접근성/성능 불변식** `a11y_perf_test.go`). 상세는 [TESTS.md](./TESTS.md), 검증 기준은 [QUALITY_GATE.md](./QUALITY_GATE.md).
+- `go test ./...`. `internal/parser`(프론트매터·날짜·정렬), `internal/builder`(배지·**피드 골든**·**발행된 회차의 계약**·**접근성/성능 불변식** `a11y_perf_test.go`), `internal/editor`·`internal/research`(저장·HTTP·AI 요청). 화면 규칙은 `node --test`. 상세는 [TESTS.md](./TESTS.md), 검증 기준은 [QUALITY_GATE.md](./QUALITY_GATE.md).
 - **접근성/성능 CI**: 마크업 불변식(`go test`, 무의존성)에 더해 Lighthouse CI(`.lighthouserc.json`, `lighthouse` 잡)가 빌드본을 실제 감사한다 — 접근성/SEO/Best-Practices=100 하드 게이트. 측정·근거는 [PERFORMANCE.md](./PERFORMANCE.md).
 
 ## 로컬 연구 보고서 리더
